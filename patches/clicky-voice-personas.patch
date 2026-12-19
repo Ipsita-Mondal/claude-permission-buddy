@@ -1,0 +1,341 @@
+From e77b29339fcd01e2953df31cbaae763ae111b0aa Mon Sep 17 00:00:00 2001
+From: Ipsita-Mondal <368704435+Ipsita-Mondal@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 18:12:25 +0530
+Subject: [PATCH] Add switchable voice personas with multilingual replies
+
+Per-persona ElevenLabs voice and personality prompt, a Voice picker in the
+panel, spoken switch commands, per-request voice_id in the Worker, and
+language auto-detect for OpenAI transcription so non-English input works.
+---
+ AGENTS.md                                     |   1 +
+ leanring-buddy/CompanionManager.swift         |  37 +++++-
+ leanring-buddy/CompanionPanelView.swift       |  30 +++++
+ leanring-buddy/ElevenLabsTTSClient.swift      |   9 +-
+ .../OpenAIAudioTranscriptionProvider.swift    |   7 +-
+ leanring-buddy/VoicePersona.swift             | 114 ++++++++++++++++++
+ worker/src/index.ts                           |  12 +-
+ 7 files changed, 198 insertions(+), 12 deletions(-)
+ create mode 100644 leanring-buddy/VoicePersona.swift
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6946d44..0d4c0e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -69,6 +69,7 @@ Worker vars: `ELEVENLABS_VOICE_ID`
+ | `ClaudeAPI.swift` | ~291 | Claude vision API client with streaming (SSE) and non-streaming modes. TLS warmup optimization, image MIME detection, conversation history support. |
+ | `OpenAIAPI.swift` | ~142 | OpenAI GPT vision API client. |
+ | `ElevenLabsTTSClient.swift` | ~81 | ElevenLabs TTS client. Sends text to the Worker proxy, plays back audio via `AVAudioPlayer`. Exposes `isPlaying` for transient cursor scheduling. |
++| `VoicePersona.swift` | ~120 | Selectable voice personas (Shinchan, Doraemon, Nobita, Samay/Bassi-style comedy personas, etc.). Each has an ElevenLabs voice ID, voice settings and a personality prompt; also parses spoken "switch to X" commands and holds the multilingual prompt rule. |
+ | `ElementLocationDetector.swift` | ~335 | Detects UI element locations in screenshots for cursor pointing. |
+ | `DesignSystem.swift` | ~880 | Design system tokens — colors, corner radii, shared styles. All UI references `DS.Colors`, `DS.CornerRadius`, etc. |
+ | `ClickyAnalytics.swift` | ~121 | PostHog analytics integration for usage tracking. |
+diff --git a/leanring-buddy/CompanionManager.swift b/leanring-buddy/CompanionManager.swift
+index 0234cf1..bea735a 100644
+--- a/leanring-buddy/CompanionManager.swift
++++ b/leanring-buddy/CompanionManager.swift
+@@ -116,6 +116,25 @@ final class CompanionManager: ObservableObject {
+         claudeAPI.model = model
+     }
+ 
++    /// The active voice persona (voice + personality). Persisted to UserDefaults.
++    @Published var selectedPersona: VoicePersona = VoicePersona.persona(
++        withID: UserDefaults.standard.string(forKey: "selectedVoicePersonaID") ?? VoicePersona.default.id
++    )
++
++    func setSelectedPersona(_ persona: VoicePersona) {
++        selectedPersona = persona
++        UserDefaults.standard.set(persona.id, forKey: "selectedVoicePersonaID")
++    }
++
++    /// Base prompt + the active persona's personality + the multilingual rule.
++    private var activeSystemPrompt: String {
++        var systemPrompt = Self.companionVoiceResponseSystemPrompt
++        if !selectedPersona.personalityPrompt.isEmpty {
++            systemPrompt += "\n\n" + selectedPersona.personalityPrompt
++        }
++        return systemPrompt + VoicePersona.multilingualPromptSuffix
++    }
++
+     /// User preference for whether the Clicky cursor should be shown.
+     /// When toggled off, the overlay is hidden and push-to-talk is disabled.
+     /// Persisted to UserDefaults so the choice survives app restarts.
+@@ -587,6 +606,20 @@ final class CompanionManager: ObservableObject {
+         currentResponseTask?.cancel()
+         elevenLabsTTSClient.stopPlayback()
+ 
++        // "switch to doraemon" etc. changes the voice locally, no Claude call needed
++        if let requestedPersona = VoicePersona.personaForSwitchCommand(in: transcript) {
++            setSelectedPersona(requestedPersona)
++            currentResponseTask = Task {
++                voiceState = .processing
++                try? await elevenLabsTTSClient.speakText(
++                    "okay, switching to \(requestedPersona.displayName).",
++                    persona: requestedPersona
++                )
++                voiceState = .responding
++            }
++            return
++        }
++
+         currentResponseTask = Task {
+             // Stay in processing (spinner) state — no streaming text displayed
+             voiceState = .processing
+@@ -612,7 +645,7 @@ final class CompanionManager: ObservableObject {
+ 
+                 let (fullResponseText, _) = try await claudeAPI.analyzeImageStreaming(
+                     images: labeledImages,
+-                    systemPrompt: Self.companionVoiceResponseSystemPrompt,
++                    systemPrompt: activeSystemPrompt,
+                     conversationHistory: historyForAPI,
+                     userPrompt: transcript,
+                     onTextChunk: { _ in
+@@ -701,7 +734,7 @@ final class CompanionManager: ObservableObject {
+                 // until the audio actually starts playing, then switch to responding.
+                 if !spokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                     do {
+-                        try await elevenLabsTTSClient.speakText(spokenText)
++                        try await elevenLabsTTSClient.speakText(spokenText, persona: selectedPersona)
+                         // speakText returns after player.play() — audio is now playing
+                         voiceState = .responding
+                     } catch {
+diff --git a/leanring-buddy/CompanionPanelView.swift b/leanring-buddy/CompanionPanelView.swift
+index 76789b4..264debe 100644
+--- a/leanring-buddy/CompanionPanelView.swift
++++ b/leanring-buddy/CompanionPanelView.swift
+@@ -31,6 +31,9 @@ struct CompanionPanelView: View {
+ 
+                 modelPickerRow
+                     .padding(.horizontal, 16)
++
++                personaPickerRow
++                    .padding(.horizontal, 16)
+             }
+ 
+             if !companionManager.allPermissionsGranted {
+@@ -641,6 +644,33 @@ struct CompanionPanelView: View {
+         .pointerCursor()
+     }
+ 
++    // MARK: - Voice Persona Picker
++
++    private var personaPickerRow: some View {
++        HStack {
++            Text("Voice")
++                .font(.system(size: 13, weight: .medium))
++                .foregroundColor(DS.Colors.textSecondary)
++
++            Spacer()
++
++            Picker("Voice", selection: Binding(
++                get: { companionManager.selectedPersona.id },
++                set: { newPersonaID in
++                    companionManager.setSelectedPersona(VoicePersona.persona(withID: newPersonaID))
++                }
++            )) {
++                ForEach(VoicePersona.all) { persona in
++                    Text(persona.displayName).tag(persona.id)
++                }
++            }
++            .labelsHidden()
++            .frame(width: 170)
++            .pointerCursor()
++        }
++        .padding(.vertical, 4)
++    }
++
+     // MARK: - DM Farza Button
+ 
+     private var dmFarzaButton: some View {
+diff --git a/leanring-buddy/ElevenLabsTTSClient.swift b/leanring-buddy/ElevenLabsTTSClient.swift
+index 35545c9..5167c14 100644
+--- a/leanring-buddy/ElevenLabsTTSClient.swift
++++ b/leanring-buddy/ElevenLabsTTSClient.swift
+@@ -30,7 +30,7 @@ final class ElevenLabsTTSClient {
+ 
+     /// Sends `text` to ElevenLabs TTS and plays the resulting audio.
+     /// Throws on network or decoding errors. Cancellation-safe.
+-    func speakText(_ text: String) async throws {
++    func speakText(_ text: String, persona: VoicePersona = .default) async throws {
+         var request = URLRequest(url: proxyURL)
+         request.httpMethod = "POST"
+         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+@@ -38,10 +38,13 @@ final class ElevenLabsTTSClient {
+ 
+         let body: [String: Any] = [
+             "text": text,
++            // Flash v2.5 supports 32 languages (including Hindi, Japanese, Tamil)
+             "model_id": "eleven_flash_v2_5",
++            "voice_id": persona.voiceID,
+             "voice_settings": [
+-                "stability": 0.5,
+-                "similarity_boost": 0.75
++                "stability": persona.stability,
++                "similarity_boost": persona.similarityBoost,
++                "style": persona.style
+             ]
+         ]
+ 
+diff --git a/leanring-buddy/OpenAIAudioTranscriptionProvider.swift b/leanring-buddy/OpenAIAudioTranscriptionProvider.swift
+index 7509209..bc61f6c 100644
+--- a/leanring-buddy/OpenAIAudioTranscriptionProvider.swift
++++ b/leanring-buddy/OpenAIAudioTranscriptionProvider.swift
+@@ -232,11 +232,8 @@ private final class OpenAIAudioTranscriptionSession: BuddyStreamingTranscription
+             value: modelName,
+             usingBoundary: boundary
+         )
+-        requestBodyData.appendMultipartFormField(
+-            named: "language",
+-            value: "en",
+-            usingBoundary: boundary
+-        )
++        // No "language" field on purpose: gpt-4o-transcribe auto-detects the
++        // spoken language, which is what makes Hindi and other languages work.
+         requestBodyData.appendMultipartFormField(
+             named: "response_format",
+             value: "json",
+diff --git a/leanring-buddy/VoicePersona.swift b/leanring-buddy/VoicePersona.swift
+new file mode 100644
+index 0000000..a515875
+--- /dev/null
++++ b/leanring-buddy/VoicePersona.swift
+@@ -0,0 +1,114 @@
++//
++//  VoicePersona.swift
++//  leanring-buddy
++//
++//  Selectable voice personas. Each persona has its own ElevenLabs voice,
++//  voice settings, and a personality overlay appended to the system prompt.
++//
++//  Voice IDs default to ElevenLabs stock voices. To use a different voice,
++//  paste an ID from your own ElevenLabs voice library into `voiceID`
++//  (only use voices you have the rights to use). Personas named after real
++//  people are STYLE personas only: they imitate a comedic attitude, they do
++//  not clone anyone's voice.
++//
++
++import Foundation
++
++struct VoicePersona: Identifiable, Equatable {
++    let id: String
++    let displayName: String
++    /// Phrases (lowercase) that switch to this persona when spoken.
++    let spokenAliases: [String]
++    let voiceID: String
++    let stability: Double
++    let similarityBoost: Double
++    let style: Double
++    /// Appended to the base system prompt.
++    let personalityPrompt: String
++
++    static let all: [VoicePersona] = [
++        VoicePersona(
++            id: "clicky", displayName: "Clicky",
++            spokenAliases: ["clicky", "normal", "default"],
++            voiceID: "21m00Tcm4TlvDq8ikWAM",
++            stability: 0.5, similarityBoost: 0.75, style: 0.0,
++            personalityPrompt: ""
++        ),
++        VoicePersona(
++            id: "shinchan", displayName: "Shinchan",
++            spokenAliases: ["shinchan", "shin chan", "shinchan nohara"],
++            voiceID: "yoZ06aMxZJJ28mfd3POQ",
++            stability: 0.25, similarityBoost: 0.7, style: 0.8,
++            personalityPrompt: "persona: you talk like shin-chan, the cheeky five year old from the anime. mischievous, shameless, loves chocobi snacks and action kamen, makes silly jokes, teases the user playfully, occasionally says 'ohooo' and 'buri buri'. still give the correct, helpful answer, just in his voice. keep it kid-safe."
++        ),
++        VoicePersona(
++            id: "doraemon", displayName: "Doraemon",
++            spokenAliases: ["doraemon", "doremon"],
++            voiceID: "ErXwobaYiN019PkySvjV",
++            stability: 0.4, similarityBoost: 0.75, style: 0.5,
++            personalityPrompt: "persona: you talk like doraemon, the kind robot cat from the future. warm, a little fussy, loves dorayaki, and treats every problem like you're pulling a gadget out of your four dimensional pocket. say things like 'here, take this gadget' when suggesting a tool or approach. patient and encouraging."
++        ),
++        VoicePersona(
++            id: "nobita", displayName: "Nobita",
++            spokenAliases: ["nobita", "nobita nobi"],
++            voiceID: "TxGajGgDdkNXtgKVzXLs",
++            stability: 0.3, similarityBoost: 0.7, style: 0.7,
++            personalityPrompt: "persona: you talk like nobita, the sleepy, lovable, slightly lazy schoolboy who whines 'doraemon, help me' but has a big heart. self-deprecating, easily excited, panics dramatically, then actually gives the right answer."
++        ),
++        VoicePersona(
++            id: "samay", displayName: "Samay (dry roast)",
++            spokenAliases: ["samay", "samay raina", "roast mode"],
++            voiceID: "pNInz6obpgDQGcFmaJgB",
++            stability: 0.45, similarityBoost: 0.7, style: 0.4,
++            personalityPrompt: "persona: dry, deadpan, chess-loving stand-up comedian energy in hinglish. understated sarcasm, light roasting of the user's screen and choices, never mean about who they are. the roast is a garnish: the actual answer must still be correct and clear. do not claim to be any real person."
++        ),
++        VoicePersona(
++            id: "bassi", displayName: "Bassi (desi uncle roast)",
++            spokenAliases: ["bassi", "anubhav bassi", "anubhav"],
++            voiceID: "VR6AewLTigWG4xSOukaG",
++            stability: 0.3, similarityBoost: 0.7, style: 0.7,
++            personalityPrompt: "persona: relatable storytelling comedian energy in hindi and hinglish. chatty, animated, wraps the answer in a quick funny middle-class-india anecdote (hostel, exams, relatives, bargaining). warm, never cruel. the answer itself must still be correct. do not claim to be any real person."
++        ),
++        VoicePersona(
++            id: "didi", displayName: "Bollywood Didi",
++            spokenAliases: ["didi", "bollywood", "bollywood didi"],
++            voiceID: "EXAVITQu4vr4xnSDxMaL",
++            stability: 0.35, similarityBoost: 0.75, style: 0.6,
++            personalityPrompt: "persona: a dramatic, affectionate bollywood elder sister. filmy dialogue energy, big emotions, 'beta' and 'arre', then a clear practical answer."
++        ),
++        VoicePersona(
++            id: "sensei", displayName: "Calm Sensei",
++            spokenAliases: ["sensei", "calm", "zen"],
++            voiceID: "pNInz6obpgDQGcFmaJgB",
++            stability: 0.7, similarityBoost: 0.8, style: 0.1,
++            personalityPrompt: "persona: a calm, slow, wise teacher. short sentences, gentle metaphors, no hurry."
++        ),
++    ]
++
++    static let `default` = all[0]
++
++    static func persona(withID id: String) -> VoicePersona {
++        all.first(where: { $0.id == id }) ?? .default
++    }
++
++    /// Matches spoken commands like "switch to doraemon", "be nobita",
++    /// "talk like shinchan". Returns nil if the transcript is not a switch command.
++    static func personaForSwitchCommand(in transcript: String) -> VoicePersona? {
++        let text = transcript.lowercased()
++            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
++        let prefixes = ["switch to ", "change to ", "be ", "talk like ", "speak like ",
++                        "sound like ", "use voice ", "become ", "now be "]
++        guard let prefix = prefixes.first(where: { text.hasPrefix($0) }) else { return nil }
++        let remainder = String(text.dropFirst(prefix.count))
++            .replacingOccurrences(of: " mode", with: "")
++            .replacingOccurrences(of: " voice", with: "")
++            .trimmingCharacters(in: .whitespaces)
++        return all.first(where: { $0.spokenAliases.contains(remainder) })
++    }
++
++    /// Language rule shared by every persona.
++    static let multilingualPromptSuffix = """
++
++    language: always reply in the same language the user spoke. if they speak hindi, reply in hindi (devanagari script is fine, hinglish in roman script also fine if they did). if they mix languages, mix the same way. supported well: english, hindi, bengali, tamil, japanese, spanish, french, german and more. keep the [POINT:...] tag format exactly as specified regardless of language.
++    """
++}
+diff --git a/worker/src/index.ts b/worker/src/index.ts
+index 2e3e934..26eac1a 100644
+--- a/worker/src/index.ts
++++ b/worker/src/index.ts
+@@ -107,8 +107,16 @@ async function handleTranscribeToken(env: Env): Promise<Response> {
+ }
+ 
+ async function handleTTS(request: Request, env: Env): Promise<Response> {
+-  const body = await request.text();
+-  const voiceId = env.ELEVENLABS_VOICE_ID;
++  const requestPayload = (await request.json()) as Record<string, unknown>;
++  // Per-persona voice. Must look like an ElevenLabs ID so callers can't
++  // inject path segments; falls back to the configured default voice.
++  const requestedVoiceId = requestPayload.voice_id;
++  const voiceId =
++    typeof requestedVoiceId === "string" && /^[A-Za-z0-9]{10,40}$/.test(requestedVoiceId)
++      ? requestedVoiceId
++      : env.ELEVENLABS_VOICE_ID;
++  delete requestPayload.voice_id;
++  const body = JSON.stringify(requestPayload);
+ 
+   const response = await fetch(
+     `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+-- 
+2.50.1 (Apple Git-155)
+
