@@ -38,7 +38,8 @@ cat > "$VOICES_DIRECTORY/voices.json" <<'JSON'
   "samay":    {"reference": "samay.wav",    "exaggeration": 0.3, "cfg_weight": 0.5,  "language": "en"},
   "bassi":    {"reference": "bassi.wav",    "exaggeration": 0.7, "cfg_weight": 0.4,  "language": "hi"},
   "didi":     {"reference": "didi.wav",     "exaggeration": 0.8, "cfg_weight": 0.4,  "language": "hi"},
-  "sensei":   {"reference": "sensei.wav",   "exaggeration": 0.25,"cfg_weight": 0.6,  "language": "en"}
+  "sensei":   {"reference": "sensei.wav",   "exaggeration": 0.25,"cfg_weight": 0.6,  "language": "en"},
+  "naughty_kid": {"exaggeration": 1.4, "cfg_weight": 0.2, "language": "en", "pitch": 1.35}
 }
 JSON
 fi

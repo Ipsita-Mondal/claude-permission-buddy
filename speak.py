@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Speaks the buddy's line.
 
-Uses the local Chatterbox server when config.json has "engine": "chatterbox"
+Uses Kokoro when config.json has "engine": "kokoro" (character chosen by "buddy_voice",
+see kokoro_characters.py), the local Chatterbox server when config.json has "engine": "chatterbox"
 (voice chosen by "buddy_voice"), then ElevenLabs when ELEVENLABS_API_KEY (env or ~/.claude/permission-buddy/.env)
 and a voice_id in config.json are set; otherwise falls back to macOS `say`.
 usage: speak.py <permission|reminder> [message]
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -16,8 +18,8 @@ import urllib.request
 SUPPORT_DIRECTORY = os.path.expanduser("~/.claude/permission-buddy")
 
 LINES = {
-    "permission": "Heyyyy broooo! Claude is waiting for your permission!",
-    "reminder": "Bro! Hello? Claude is still waiting for you!",
+    "permission": "Oyeee! Hehehe... Approve karooo na, betaaa!",
+    "reminder": "Oyeee betaaa! Abhi tak nahi kiya? Approve karooo!",
 }
 
 
@@ -89,11 +91,32 @@ def speak_with_chatterbox(text, voice_name):
         return False
 
 
+def speak_with_kokoro(character_name, kind):
+    """Plays the character's cached Kokoro line, making it first if needed (a few
+    seconds). Returns False if Kokoro isn't installed or fails."""
+    venv_python = os.path.join(SUPPORT_DIRECTORY, "kokoro-venv", "bin", "python")
+    script = os.path.join(SUPPORT_DIRECTORY, "kokoro_characters.py")
+    if not (os.path.exists(venv_python) and os.path.exists(script)):
+        return False
+    try:
+        result = subprocess.run([venv_python, "-I", script, "--cached", character_name, kind],
+                                capture_output=True, text=True, timeout=120)
+    except Exception:
+        return False
+    lines = result.stdout.strip().splitlines()
+    if result.returncode != 0 or not lines or not os.path.exists(lines[-1]):
+        return False
+    subprocess.run(["afplay", lines[-1]])
+    return True
+
+
 CACHE_DIRECTORY = os.path.join(SUPPORT_DIRECTORY, "voices", "cache")
 
 
 def cached_line_path(voice_name, kind):
-    return os.path.join(CACHE_DIRECTORY, f"{voice_name}_{kind}.wav")
+    # The text's hash is in the name, so editing a line never plays a stale clip.
+    text_hash = hashlib.sha1(LINES[kind].encode()).hexdigest()[:8]
+    return os.path.join(CACHE_DIRECTORY, f"{voice_name}_{kind}_{text_hash}.wav")
 
 
 def generate_cached_line(voice_name, kind):
@@ -124,6 +147,9 @@ def main():
     config = read_config()
     api_key = read_api_key()
     voice_id = config.get("voice_id")
+    if config.get("engine") == "kokoro":
+        if speak_with_kokoro(config.get("buddy_voice", "naughty_kid"), kind):
+            return
     if config.get("engine") == "chatterbox":
         voice_name = config.get("buddy_voice", "shinchan")
         cached_path = cached_line_path(voice_name, kind)

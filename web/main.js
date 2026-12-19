@@ -1,7 +1,11 @@
-// Bro-bot: an original 3D mascot built from primitives (no third-party likeness).
+// The permission buddy: Chotu, an original naughty-kid character modelled in Blender
+// (blender/naughty_kid.py -> web/models/naughty_kid.glb). Bro-bot, the robot built from
+// primitives below, is the rig his parts hang on and the fallback if the model can't load.
 // Sleeps hidden until buddy.wake() is called, then wakes up, says hi and runs
 // corner to corner until buddy.sleep() is called (or it times out).
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import kidModelUrl from './models/naughty_kid.glb'; // bundled by esbuild as a data URL
 
 let viewportWidth = window.innerWidth;
 let viewportHeight = window.innerHeight;
@@ -108,6 +112,32 @@ bodyGroup.add(leftLeg, rightLeg);
 character.scale.setScalar(CHARACTER_SCALE_PIXELS);
 character.visible = false;
 scene.add(character);
+
+// ---------- Chotu: swap the robot's meshes for the Blender model ----------
+// Each GLB part is moved into the robot pivot of the same role, so the robot's run,
+// wave, blink and talk animations drive it unchanged. Part origins are their joints.
+const robotMeshes = [];
+facingGroup.traverse((object) => { if (object.isMesh) robotMeshes.push(object); });
+new GLTFLoader().load(kidModelUrl, (gltf) => {
+  const pivotsByPartName = {
+    Body: bodyGroup, Eye_L: eyeGroups[0], Eye_R: eyeGroups[1], Mouth: mouthPivot,
+    Arm_L: leftArm, Arm_R: rightArm, Leg_L: leftLeg, Leg_R: rightLeg,
+  };
+  const parts = {};
+  for (const partName of Object.keys(pivotsByPartName)) {
+    parts[partName] = gltf.scene.getObjectByName(partName);
+    if (!parts[partName]) { console.warn('kid model is missing', partName, '- keeping the robot'); return; }
+  }
+  for (const mesh of robotMeshes) mesh.visible = false;
+  for (const [partName, pivot] of Object.entries(pivotsByPartName)) {
+    const part = parts[partName];
+    if (pivot !== bodyGroup) pivot.position.copy(part.position); // bodyGroup's y is animated
+    part.position.set(0, 0, 0);
+    pivot.add(part);
+  }
+  facingGroup.position.y = 0.1; // lift his shoes clear of the screen edge
+  bubbleHeightUnits = 1.2;      // just above his cap
+}, undefined, (error) => console.warn('kid model failed to load, keeping the robot', error));
 
 // Optional sprite skin: if sprite.js defined window.BUDDY_SPRITE, show that picture
 // (a flat character) instead of the 3D robot, running along the bottom of the screen.
@@ -251,7 +281,7 @@ let currentCornerIndex = 0;
 let runPhase = 0;
 let speakingUntilSeconds = 0;
 let clockSeconds = 0;
-let pendingBubbleText = 'heyyyy broooo!';
+let pendingBubbleText = 'oyeee! approve it or buy me snacks!';
 let lastDirectionX = 1;
 
 function setState(newState) { state = newState; stateElapsedSeconds = 0; }
@@ -273,10 +303,10 @@ const buddy = {
       placeAtCorner(0);
       character.visible = true;
       character.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.2);
-      pendingBubbleText = 'heyyyy broooo!';
+      pendingBubbleText = 'oyeee! approve it or buy me snacks!';
       setState('waking');
     } else {
-      pendingBubbleText = messageText || 'still waiting bro!';
+      pendingBubbleText = messageText || 'still waiting?? double snacks now!';
       showBubble(pendingBubbleText);
     }
     speakingUntilSeconds = clockSeconds + 2.2;
@@ -325,8 +355,12 @@ function updateMouth(timeSeconds) {
 function updateBubblePosition() {
   const screenX = character.position.x + viewportWidth / 2;
   const screenY = viewportHeight / 2 - character.position.y;
-  bubble.style.left = screenX + 'px';
-  bubble.style.top = (screenY - CHARACTER_SCALE_PIXELS * bubbleHeightUnits - 12) + 'px';
+  // Keep the whole bubble on screen (it is centred on `left` and sits above `top`).
+  const halfWidth = bubble.offsetWidth / 2 + 8;
+  const clampedX = Math.min(Math.max(screenX, halfWidth), viewportWidth - halfWidth);
+  const clampedY = Math.max(screenY - CHARACTER_SCALE_PIXELS * bubbleHeightUnits - 12, bubble.offsetHeight + 8);
+  bubble.style.left = clampedX + 'px';
+  bubble.style.top = clampedY + 'px';
 }
 
 function animateSprite(deltaSeconds) {
@@ -409,8 +443,9 @@ function frame() {
     bodyGroup.rotation.set(0, 0, 0);
     bodyGroup.position.y = Math.abs(Math.sin(clockSeconds * 6)) * 0.08;
     leftLeg.rotation.x = 0; rightLeg.rotation.x = 0;
-    leftArm.rotation.set(0, 0, 0.3);
-    rightArm.rotation.set(0, 0, -(Math.PI * 0.8) + Math.sin(clockSeconds * 14) * 0.45);
+    leftArm.rotation.set(0, 0, -0.15);
+    // wave up and outward, so the hand stays clear of the head
+    rightArm.rotation.set(0, 0, Math.PI * 0.75 + Math.sin(clockSeconds * 14) * 0.35);
     updateEyes(clockSeconds, 1);
     if (stateElapsedSeconds > 0.9) {
       currentCornerIndex = (currentCornerIndex + 1) % cornerSequence.length;

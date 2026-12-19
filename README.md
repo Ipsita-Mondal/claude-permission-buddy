@@ -1,6 +1,6 @@
 # Claude Permission Buddy
 
-A little character that **runs across your Mac screen and shouts "heyyyy broooo!"** when Claude Code is waiting for you to approve a permission, so you stop leaving it hanging.
+A little character that **runs across your Mac screen and shouts "Oyeee! Approve it... or you have to buy me snacks!"** when Claude Code is waiting for you to approve a permission, so you stop leaving it hanging.
 
 - Wakes up only when Claude Code asks for permission (or has been idle), runs corner to corner, and goes back to sleep when you answer.
 - Re-nags every 40 seconds (up to 8 times) until you respond, plus a normal macOS notification.
@@ -50,7 +50,20 @@ Claude Code Notification hook ──► hook/permission-nag.sh
 | Picks the voice engine and plays the line | `speak.py` |
 | Local multi-voice text-to-speech server | `chatterbox_server.py` |
 
-By default the buddy is **Bro-bot**, an original blue 3D robot. 
+By default the buddy is **Chotu**, an original naughty kid in a backwards cap, modelled in Blender. Bro-bot, the original blue robot, is the fallback if the model can't load.
+
+### Rebuild the character in Blender (optional)
+
+`blender/naughty_kid.py` builds Chotu from script and exports `web/models/naughty_kid.glb`. Each part's origin is its joint, and its name (`Body`, `Arm_L`, `Leg_R`, `Eye_L`, `Mouth`...) tells `web/main.js` which animated pivot drives it.
+
+```bash
+brew install --cask blender
+blender --background --factory-startup --python blender/naughty_kid.py -- \
+  --out web/models/naughty_kid.glb --preview previews/
+./install.sh
+```
+
+`--preview` also saves front, three-quarter and side renders to check the model. Made with the [blender-web-3d](https://github.com/czlonkowski/blender-web-3d-skill) Claude Code skill.
 
 ### Use your own character picture (optional, personal use)
 
@@ -69,19 +82,35 @@ A white background is removed automatically. This repo deliberately does **not**
 
 ## Voices
 
-Three options, from simplest to most flexible:
+Four options:
 
 1. **macOS fallback** (no setup). The buddy uses the built-in "Rishi" voice.
+1. **Kokoro, local, free and fast (recommended).** Four original Hindi cartoon characters built from Kokoro's own Hindi voices, shaped with pitch, speed and EQ:
+   ```bash
+   ./install_kokoro.sh     # ~1 GB: PyTorch + Kokoro, plus espeak-ng; switches the buddy to Kokoro
+   ```
+   | `buddy_voice` | Character |
+   |---|---|
+   | `naughty_kid` | bratty, giggly little kid (default) |
+   | `naughty_kid_en` | the same kid with an American English voice |
+   | `gadget_cat` | warm, slightly nasal robot-cat friend |
+   | `lazy_boy` | whiny, sleepy schoolboy |
+   | `silent_cat` | meows, gasps and gulps only |
+
+   Each line is made once (a few seconds) and cached in `voices/kokoro-cache/`. Tune a character's voice, pitch, speed, EQ or lines in `kokoro_characters.py`; the cache refreshes on its own. Hear all four with:
+   ```bash
+   ~/.claude/permission-buddy/kokoro-venv/bin/python kokoro_characters.py samples/ && open samples/
+   ```
 2. **Chatterbox, local and free.**
    ```bash
    ./make_reference_voices.sh     # 8 synthetic starter voices (pitch-shifted macOS voices)
    ./install_chatterbox.sh        # ~5 GB: PyTorch + model weights; needs Python 3.11
    ```
-   Pick the buddy's voice in `~/.claude/permission-buddy/config.json` with `"buddy_voice"`: `buddy`, `shinchan`, `doraemon`, `nobita`, `samay`, `bassi`, `didi` or `sensei` (these are **style names**, see the note below). Tune emotion (`exaggeration`), pace (`cfg_weight`) and `pitch` per voice in `~/.claude/permission-buddy/voices/voices.json`.
+   Pick the buddy's voice in `~/.claude/permission-buddy/config.json` with `"buddy_voice"`: `naughty_kid` (Chotu's voice: Chatterbox's own voice, pitched up, maximum emotion, no reference clip), `buddy`, `shinchan`, `doraemon`, `nobita`, `samay`, `bassi`, `didi` or `sensei` (these are **style names**, see the note below). Tune emotion (`exaggeration`), pace (`cfg_weight`) and `pitch` per voice in `~/.claude/permission-buddy/voices/voices.json`.
 
    **Speed:** on a base Apple-silicon Mac, one sentence took 1 to 3 minutes to generate. So the alert lines are generated once and cached in `voices/cache/`; later alerts play instantly. The first alert after switching voices uses the fallback voice while the new line is made in the background. Pre-generate everything with:
    ```bash
-   for voice in buddy shinchan doraemon nobita samay bassi didi sensei; do
+   for voice in naughty_kid buddy shinchan doraemon nobita samay bassi didi sensei; do
      for kind in permission reminder; do
        python3 ~/.claude/permission-buddy/speak.py --cache "$voice" "$kind"
      done
