@@ -14,8 +14,8 @@ swiftc -O "$HERE/BuddyApp.swift" -o "$TARGET/PermissionBuddy" -framework Cocoa -
 cp "$HERE/web/index.html" "$TARGET/web/"
 cp "$HERE/web/dist/buddy.js" "$TARGET/web/dist/"
 [ -f "$HERE/web/sprite.js" ] && cp "$HERE/web/sprite.js" "$TARGET/web/"
-cp "$HERE/speak.py" "$HERE/trigger.sh" "$HERE/chatterbox_server.py" "$HERE/kokoro_characters.py" "$TARGET/"
-chmod +x "$TARGET/trigger.sh" "$TARGET/speak.py"
+cp "$HERE/speak.py" "$HERE/trigger.sh" "$HERE/chatterbox_server.py" "$HERE/kokoro_characters.py" "$HERE/set_character.sh" "$TARGET/"
+chmod +x "$TARGET/trigger.sh" "$TARGET/speak.py" "$TARGET/set_character.sh"
 [ -f "$TARGET/config.json" ] || echo '{"fallback_say_voice": "Rishi"}' > "$TARGET/config.json"
 
 mkdir -p "$HOME/.claude/hooks"

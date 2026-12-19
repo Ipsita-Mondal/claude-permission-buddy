@@ -50,11 +50,23 @@ Claude Code Notification hook ──► hook/permission-nag.sh
 | Picks the voice engine and plays the line | `speak.py` |
 | Local multi-voice text-to-speech server | `chatterbox_server.py` |
 
-By default the buddy is **Chotu**, an original naughty kid in a backwards cap, modelled in Blender. Bro-bot, the original blue robot, is the fallback if the model can't load.
+Pick one of three original characters, all modelled in Blender:
 
-### Rebuild the character in Blender (optional)
+| Character | Who | Bubble |
+|---|---|---|
+| `naughty_kid` (default) | **Chotu**, a cheeky kid in a backwards cap | "oyeee! approve it or buy me snacks!" |
+| `gadget_cat` | **Tinku**, a mint robot cat with a control panel, tool belt and light-bulb tail | "arre arre... bas approve daba do!" |
+| `silent_cat` | **Mishmish**, a skinny, nervous lavender cat who only meows | "MEOW?!! (approve!!)" |
 
-`blender/naughty_kid.py` builds Chotu from script and exports `web/models/naughty_kid.glb`. Each part's origin is its joint, and its name (`Body`, `Arm_L`, `Leg_R`, `Eye_L`, `Mouth`...) tells `web/main.js` which animated pivot drives it.
+```bash
+~/.claude/permission-buddy/set_character.sh gadget_cat   # also switches to that character's Kokoro voice
+```
+
+Bro-bot, the original blue robot, is the fallback if a model can't load.
+
+### Rebuild the characters in Blender (optional)
+
+`blender/naughty_kid.py`, `gadget_cat.py` and `silent_cat.py` build the characters from script (shared helpers in `blender/cartoon_parts.py`) and export `web/models/<name>.glb`. Each part's origin is its joint, and its name (`Body`, `Arm_L`, `Leg_R`, `Eye_L`, `Mouth`...) tells `web/main.js` which animated pivot drives it.
 
 ```bash
 brew install --cask blender

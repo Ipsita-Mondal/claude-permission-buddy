@@ -1,11 +1,35 @@
-// The permission buddy: Chotu, an original naughty-kid character modelled in Blender
-// (blender/naughty_kid.py -> web/models/naughty_kid.glb). Bro-bot, the robot built from
-// primitives below, is the rig his parts hang on and the fallback if the model can't load.
+// The permission buddy: one of three original characters modelled in Blender (blender/*.py
+// -> web/models/*.glb): Chotu the naughty kid, Tinku the gadget cat, Mishmish the silent cat.
+// Bro-bot, the robot built from primitives below, is the rig their parts hang on and the
+// fallback if a model can't load.
 // Sleeps hidden until buddy.wake() is called, then wakes up, says hi and runs
 // corner to corner until buddy.sleep() is called (or it times out).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import kidModelUrl from './models/naughty_kid.glb'; // bundled by esbuild as a data URL
+// All characters are bundled by esbuild as data URLs; character.js (optional, written by
+// set_character.sh) picks one with window.BUDDY_CHARACTER.
+import kidModelUrl from './models/naughty_kid.glb';
+import gadgetCatModelUrl from './models/gadget_cat.glb';
+import silentCatModelUrl from './models/silent_cat.glb';
+
+const CHARACTERS = {
+  naughty_kid: {
+    model: kidModelUrl,
+    bubble: 'oyeee! approve it or buy me snacks!',
+    reminder: 'still waiting?? double snacks now!',
+  },
+  gadget_cat: {
+    model: gadgetCatModelUrl,
+    bubble: 'arre arre... bas approve daba do!',
+    reminder: 'main abhi bhi wait kar raha hoon...',
+  },
+  silent_cat: {
+    model: silentCatModelUrl,
+    bubble: 'MEOW?!! (approve!!)',
+    reminder: '*gulp* ...meow? (approve!!)',
+  },
+};
+const activeCharacter = CHARACTERS[window.BUDDY_CHARACTER] || CHARACTERS.naughty_kid;
 
 let viewportWidth = window.innerWidth;
 let viewportHeight = window.innerHeight;
@@ -113,12 +137,12 @@ character.scale.setScalar(CHARACTER_SCALE_PIXELS);
 character.visible = false;
 scene.add(character);
 
-// ---------- Chotu: swap the robot's meshes for the Blender model ----------
+// ---------- swap the robot's meshes for the chosen Blender character ----------
 // Each GLB part is moved into the robot pivot of the same role, so the robot's run,
 // wave, blink and talk animations drive it unchanged. Part origins are their joints.
 const robotMeshes = [];
 facingGroup.traverse((object) => { if (object.isMesh) robotMeshes.push(object); });
-new GLTFLoader().load(kidModelUrl, (gltf) => {
+new GLTFLoader().load(activeCharacter.model, (gltf) => {
   const pivotsByPartName = {
     Body: bodyGroup, Eye_L: eyeGroups[0], Eye_R: eyeGroups[1], Mouth: mouthPivot,
     Arm_L: leftArm, Arm_R: rightArm, Leg_L: leftLeg, Leg_R: rightLeg,
@@ -126,7 +150,7 @@ new GLTFLoader().load(kidModelUrl, (gltf) => {
   const parts = {};
   for (const partName of Object.keys(pivotsByPartName)) {
     parts[partName] = gltf.scene.getObjectByName(partName);
-    if (!parts[partName]) { console.warn('kid model is missing', partName, '- keeping the robot'); return; }
+    if (!parts[partName]) { console.warn('model is missing', partName, '- keeping the robot'); return; }
   }
   for (const mesh of robotMeshes) mesh.visible = false;
   for (const [partName, pivot] of Object.entries(pivotsByPartName)) {
@@ -136,8 +160,8 @@ new GLTFLoader().load(kidModelUrl, (gltf) => {
     pivot.add(part);
   }
   facingGroup.position.y = 0.1; // lift his shoes clear of the screen edge
-  bubbleHeightUnits = 1.2;      // just above his cap
-}, undefined, (error) => console.warn('kid model failed to load, keeping the robot', error));
+  bubbleHeightUnits = 1.2;      // just above the head
+}, undefined, (error) => console.warn('model failed to load, keeping the robot', error));
 
 // Optional sprite skin: if sprite.js defined window.BUDDY_SPRITE, show that picture
 // (a flat character) instead of the 3D robot, running along the bottom of the screen.
@@ -281,7 +305,7 @@ let currentCornerIndex = 0;
 let runPhase = 0;
 let speakingUntilSeconds = 0;
 let clockSeconds = 0;
-let pendingBubbleText = 'oyeee! approve it or buy me snacks!';
+let pendingBubbleText = activeCharacter.bubble;
 let lastDirectionX = 1;
 
 function setState(newState) { state = newState; stateElapsedSeconds = 0; }
@@ -303,10 +327,10 @@ const buddy = {
       placeAtCorner(0);
       character.visible = true;
       character.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.2);
-      pendingBubbleText = 'oyeee! approve it or buy me snacks!';
+      pendingBubbleText = activeCharacter.bubble;
       setState('waking');
     } else {
-      pendingBubbleText = messageText || 'still waiting?? double snacks now!';
+      pendingBubbleText = messageText || activeCharacter.reminder;
       showBubble(pendingBubbleText);
     }
     speakingUntilSeconds = clockSeconds + 2.2;
