@@ -1,0 +1,10 @@
+node_modules/
+web/dist/
+web/sprite.js
+assets/
+previews/
+voices.generated.json
+__pycache__/
+.env
+*.wav
+*.mp3
