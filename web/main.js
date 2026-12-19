@@ -163,7 +163,8 @@ new GLTFLoader().load(activeCharacter.model, (gltf) => {
   bubbleHeightUnits = 1.2;      // just above the head
 }, undefined, (error) => console.warn('model failed to load, keeping the robot', error));
 
-// Optional sprite skin: if sprite.js defined window.BUDDY_SPRITE, show that picture
+// Optional sprite skin: if sprite.js defined window.BUDDY_SPRITE (any character) or
+// window.BUDDY_SPRITES[<character name>] (just that one), show that picture
 // (a flat character) instead of the 3D robot, running along the bottom of the screen.
 let spriteMesh = null;
 let spriteLegs = [];
@@ -199,7 +200,8 @@ function removeWhiteBackground(image) {
   context.putImageData(imageData, 0, 0);
   return canvas;
 }
-if (window.BUDDY_SPRITE) {
+const spriteSource = window.BUDDY_SPRITE || (window.BUDDY_SPRITES || {})[window.BUDDY_CHARACTER];
+if (spriteSource) {
   const spriteImage = new Image();
   spriteImage.onload = () => {
     const spriteTexture = new THREE.CanvasTexture(removeWhiteBackground(spriteImage));
@@ -255,7 +257,7 @@ if (window.BUDDY_SPRITE) {
     character.scale.setScalar(CHARACTER_SCALE_PIXELS);
     useBottomCornersOnly();
   };
-  spriteImage.src = window.BUDDY_SPRITE;
+  spriteImage.src = spriteSource;
 }
 
 // ---------- speech bubble ----------
