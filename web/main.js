@@ -20,8 +20,9 @@ const CHARACTERS = {
   },
   gadget_cat: {
     model: gadgetCatModelUrl,
-    bubble: 'arre arre... bas approve daba do!',
-    reminder: 'main abhi bhi wait kar raha hoon...',
+    bubble: 'hey buddy! approve... or I throw a gadget!',
+    reminder: 'still no?? here comes the gadget!',
+    throwsGadget: true,
   },
   silent_cat: {
     model: silentCatModelUrl,
@@ -268,6 +269,61 @@ function showBubble(textValue) {
 }
 function hideBubble() { bubble.style.opacity = '0'; }
 
+// ---------- thrown gadgets (Tinku only) ----------
+// A little original gizmo: orange box, glowing button, springy antenna. Lives in the
+// scene (screen pixels), not on the character, so it flies off on its own.
+function makeGadget() {
+  const gadget = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.36, 0.3), material(0xff8a1f));
+  const button = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0xff3355, emissive: 0xff3355, emissiveIntensity: 0.6 }));
+  button.position.set(0.1, 0.05, 0.16);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x38e8ff, emissiveIntensity: 0.8 }));
+  screen.position.set(-0.11, 0.06, 0.16);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 8), material(0x555c66));
+  antenna.position.set(0.16, 0.32, 0);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), material(0xffe14d));
+  tip.position.set(0.16, 0.48, 0);
+  gadget.add(box, button, screen, antenna, tip);
+  gadget.visible = false;
+  gadget.userData = { velocity: new THREE.Vector3(), spin: 0, age: 0 };
+  scene.add(gadget);
+  return gadget;
+}
+const gadgetPool = activeCharacter.throwsGadget ? [makeGadget(), makeGadget(), makeGadget()] : [];
+const handWorldPosition = new THREE.Vector3();
+
+function throwGadget() {
+  const gadget = gadgetPool.find(g => !g.visible) || gadgetPool[0];
+  if (!gadget) return;
+  rightArm.getWorldPosition(handWorldPosition);
+  gadget.position.set(handWorldPosition.x, handWorldPosition.y + CHARACTER_SCALE_PIXELS * 0.3, 50);
+  gadget.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.55);
+  gadget.rotation.set(0, 0, 0);
+  const towardCentre = character.position.x > 0 ? -1 : 1;
+  const atTop = character.position.y > 0;
+  gadget.userData.velocity.set(towardCentre * (420 + Math.random() * 160), atTop ? 120 : 520, 0);
+  gadget.userData.spin = towardCentre * -(9 + Math.random() * 4);
+  gadget.userData.age = 0;
+  gadget.visible = true;
+}
+
+function updateGadgets(deltaSeconds) {
+  for (const gadget of gadgetPool) {
+    if (!gadget.visible) continue;
+    const data = gadget.userData;
+    data.age += deltaSeconds;
+    data.velocity.y -= 1100 * deltaSeconds;
+    gadget.position.addScaledVector(data.velocity, deltaSeconds);
+    gadget.rotation.z += data.spin * deltaSeconds;
+    gadget.rotation.x += data.spin * 0.4 * deltaSeconds;
+    const shrink = data.age > 1.0 ? Math.max(0, 1 - (data.age - 1.0) / 0.4) : 1;
+    gadget.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.55 * shrink);
+    if (shrink <= 0 || gadget.position.y < -viewportHeight / 2 - 200) gadget.visible = false;
+  }
+}
+
 // ---------- state machine ----------
 let bottomCornersOnly = false;
 let cornerSequence = [];
@@ -310,7 +366,8 @@ let clockSeconds = 0;
 let pendingBubbleText = activeCharacter.bubble;
 let lastDirectionX = 1;
 
-function setState(newState) { state = newState; stateElapsedSeconds = 0; }
+let waveThrewGadget = false;
+function setState(newState) { state = newState; stateElapsedSeconds = 0; waveThrewGadget = false; }
 
 function placeAtCorner(cornerIndex) {
   character.position.set(cornerSequence[cornerIndex].x, cornerSequence[cornerIndex].y, 0);
@@ -470,10 +527,22 @@ function frame() {
     bodyGroup.position.y = Math.abs(Math.sin(clockSeconds * 6)) * 0.08;
     leftLeg.rotation.x = 0; rightLeg.rotation.x = 0;
     leftArm.rotation.set(0, 0, -0.15);
-    // wave up and outward, so the hand stays clear of the head
-    rightArm.rotation.set(0, 0, Math.PI * 0.75 + Math.sin(clockSeconds * 14) * 0.35);
+    if (activeCharacter.throwsGadget) {
+      // wind up overhead, then fling a gadget toward the middle of the screen
+      const windUp = Math.min(stateElapsedSeconds / 0.35, 1);
+      if (stateElapsedSeconds < 0.35) {
+        rightArm.rotation.set(0, 0, Math.PI * (0.5 + 0.45 * windUp));
+      } else {
+        if (!waveThrewGadget) { throwGadget(); waveThrewGadget = true; }
+        const follow = Math.min((stateElapsedSeconds - 0.35) / 0.25, 1);
+        rightArm.rotation.set(0, 0, Math.PI * (0.95 - 0.7 * follow));
+      }
+    } else {
+      // wave up and outward, so the hand stays clear of the head
+      rightArm.rotation.set(0, 0, Math.PI * 0.75 + Math.sin(clockSeconds * 14) * 0.35);
+    }
     updateEyes(clockSeconds, 1);
-    if (stateElapsedSeconds > 0.9) {
+    if (stateElapsedSeconds > (activeCharacter.throwsGadget ? 1.1 : 0.9)) {
       currentCornerIndex = (currentCornerIndex + 1) % cornerSequence.length;
       setState('running');
     }
@@ -490,6 +559,7 @@ function frame() {
     }
   }
 
+  updateGadgets(deltaSeconds);
   if (spriteMesh) animateSprite(deltaSeconds);
   updateMouth(clockSeconds);
   antennaTip.scale.setScalar(1 + Math.sin(clockSeconds * 6) * 0.15);

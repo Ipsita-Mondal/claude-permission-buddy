@@ -46,10 +46,11 @@ CHARACTERS = {
     "gadget_cat": {
         "voice": "hf_beta", "speed": 0.95, "semitones": 3,
         "eq": "equalizer=f=1100:t=q:w=1.2:g=6,equalizer=f=200:t=q:w=1:g=3",  # nasal + round
+        # English, written in Devanagari so the Hindi voices say it with a desi accent
         "lines": {
-            "sample": "अरे अरे, घबराओ मत... मेरे पास एक गैजेट है! बस अप्रूव दबा दो।",
-            "permission": "अरे अरे, घबराओ मत! क्लॉड को तुम्हारी परमिशन चाहिए... बस अप्रूव दबा दो।",
-            "reminder": "मैं अभी भी इंतज़ार कर रहा हूँ... प्लीज़, अप्रूव कर दो ना।",
+            "sample": "हे बडी! आई विल थ्रो अ गैजेट... इफ़ यू वोंट अप्रूव!",
+            "permission": "हे बडी! आई विल थ्रो अ गैजेट... इफ़ यू वोंट अप्रूव!",
+            "reminder": "स्टिल नॉट अप्रूव्ड? ओके... हियर कम्स द गैजेट!",
         },
     },
     # soft, whiny, lazy schoolboy: long vowels, complaining

@@ -55,7 +55,7 @@ Pick one of three original characters, all modelled in Blender:
 | Character | Who | Bubble |
 |---|---|---|
 | `naughty_kid` (default) | **Chotu**, a cheeky kid in a backwards cap | "oyeee! approve it or buy me snacks!" |
-| `gadget_cat` | **Tinku**, a mint robot cat with a control panel, tool belt and light-bulb tail | "arre arre... bas approve daba do!" |
+| `gadget_cat` | **Tinku**, a mint robot cat with a control panel, tool belt and light-bulb tail; throws a gadget at each corner | "hey buddy! approve... or I throw a gadget!" |
 | `silent_cat` | **Mishmish**, a skinny, nervous lavender cat who only meows | "MEOW?!! (approve!!)" |
 
 ```bash
