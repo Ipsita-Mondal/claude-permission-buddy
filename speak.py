@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Speaks the buddy's line.
+
+Uses the local Chatterbox server when config.json has "engine": "chatterbox"
+(voice chosen by "buddy_voice"), then ElevenLabs when ELEVENLABS_API_KEY (env or ~/.claude/permission-buddy/.env)
+and a voice_id in config.json are set; otherwise falls back to macOS `say`.
+usage: speak.py <permission|reminder> [message]
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+SUPPORT_DIRECTORY = os.path.expanduser("~/.claude/permission-buddy")
+
+LINES = {
+    "permission": "Heyyyy broooo! Claude is waiting for your permission!",
+    "reminder": "Bro! Hello? Claude is still waiting for you!",
+}
+
+
+def read_config():
+    try:
+        with open(os.path.join(SUPPORT_DIRECTORY, "config.json")) as config_file:
+            return json.load(config_file)
+    except Exception:
+        return {}
+
+
+def read_api_key():
+    key = os.environ.get("ELEVENLABS_API_KEY")
+    if key:
+        return key
+    try:
+        with open(os.path.join(SUPPORT_DIRECTORY, ".env")) as env_file:
+            for line in env_file:
+                if line.startswith("ELEVENLABS_API_KEY="):
+                    return line.split("=", 1)[1].strip().strip('"')
+    except Exception:
+        pass
+    return None
+
+
+def speak_with_elevenlabs(text, voice_id, api_key):
+    request = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+        data=json.dumps({
+            "text": text,
+            "model_id": "eleven_multilingual_v2",
+            "voice_settings": {"stability": 0.3, "similarity_boost": 0.75, "style": 0.8},
+        }).encode(),
+        headers={"xi-api-key": api_key, "content-type": "application/json", "accept": "audio/mpeg"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        audio_bytes = response.read()
+    with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as audio_file:
+        audio_file.write(audio_bytes)
+        audio_path = audio_file.name
+    subprocess.run(["afplay", audio_path])
+    os.unlink(audio_path)
+
+
+CHATTERBOX_URL = "http://127.0.0.1:8766"
+
+
+def speak_with_chatterbox(text, voice_name):
+    """Returns True if the local Chatterbox server took the line.
+    Starts the server in the background if it is installed but not running
+    (the first start loads the model, so that line falls back to `say`)."""
+    try:
+        request = urllib.request.Request(
+            CHATTERBOX_URL + "/speak",
+            data=json.dumps({"text": text, "voice": voice_name}).encode(),
+            headers={"content-type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.status == 200
+    except Exception:
+        venv_python = os.path.join(SUPPORT_DIRECTORY, "venv", "bin", "python")
+        server_script = os.path.join(SUPPORT_DIRECTORY, "chatterbox_server.py")
+        if os.path.exists(venv_python) and os.path.exists(server_script):
+            log_path = os.path.join(SUPPORT_DIRECTORY, "chatterbox.log")
+            subprocess.Popen(
+                [venv_python, server_script],
+                stdout=open(log_path, "a"), stderr=subprocess.STDOUT, start_new_session=True,
+            )
+        return False
+
+
+CACHE_DIRECTORY = os.path.join(SUPPORT_DIRECTORY, "voices", "cache")
+
+
+def cached_line_path(voice_name, kind):
+    return os.path.join(CACHE_DIRECTORY, f"{voice_name}_{kind}.wav")
+
+
+def generate_cached_line(voice_name, kind):
+    """Asks Chatterbox for the line and stores it, so later alerts play instantly.
+    Generation is slow on this machine (minutes), so callers run this detached."""
+    os.makedirs(CACHE_DIRECTORY, exist_ok=True)
+    request = urllib.request.Request(
+        CHATTERBOX_URL + "/tts",
+        data=json.dumps({"text": LINES[kind], "voice": voice_name, "language": "en"}).encode(),
+        headers={"content-type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=900) as response:
+        audio_bytes = response.read()
+    temporary_path = cached_line_path(voice_name, kind) + ".part"
+    with open(temporary_path, "wb") as audio_file:
+        audio_file.write(audio_bytes)
+    os.replace(temporary_path, cached_line_path(voice_name, kind))
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--cache":
+        generate_cached_line(sys.argv[2], sys.argv[3])
+        return
+    kind = sys.argv[1] if len(sys.argv) > 1 else "permission"
+    if kind not in LINES:
+        kind = "permission"
+    text = LINES.get(kind, LINES["permission"])
+    config = read_config()
+    api_key = read_api_key()
+    voice_id = config.get("voice_id")
+    if config.get("engine") == "chatterbox":
+        voice_name = config.get("buddy_voice", "shinchan")
+        cached_path = cached_line_path(voice_name, kind)
+        if os.path.exists(cached_path):
+            subprocess.run(["afplay", cached_path])
+            return
+        # Not cached yet: build it in the background (also starts the server if needed)
+        # and use the offline voice this time.
+        speak_with_chatterbox_is_available = False
+        try:
+            with urllib.request.urlopen(CHATTERBOX_URL + "/health", timeout=2):
+                speak_with_chatterbox_is_available = True
+        except Exception:
+            speak_with_chatterbox("", voice_name)  # starts the server
+        if speak_with_chatterbox_is_available:
+            subprocess.Popen(
+                [sys.executable, os.path.abspath(__file__), "--cache", voice_name, kind],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+    if api_key and voice_id:
+        try:
+            speak_with_elevenlabs(text, voice_id, api_key)
+            return
+        except Exception:
+            pass  # fall through to the offline voice
+    # Offline fallback. Rishi is an Indian-English system voice.
+    subprocess.run(["say", "-v", config.get("fallback_say_voice", "Rishi"), "-r", "165", text])
+
+
+main()
