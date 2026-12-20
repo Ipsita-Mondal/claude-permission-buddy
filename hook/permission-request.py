@@ -71,6 +71,15 @@ def find_host_app():
     return None, None
 
 
+def git_branch(folder):
+    try:
+        branch = subprocess.run(["git", "-C", folder, "branch", "--show-current"], capture_output=True,
+                                text=True, timeout=2).stdout.strip()
+        return branch or None
+    except Exception:
+        return None
+
+
 def answer(decision):
     body = {"behavior": decision}
     if decision == "deny":
@@ -92,10 +101,13 @@ def main():
     title, detail = describe(tool_name, request.get("tool_input"))
     folder = request.get("cwd", "")
     app_name, app_path = find_host_app()
+    home = os.path.expanduser("~")
     card = {
         "id": request_id,
         "tool": tool_name,
         "project": os.path.basename(folder.rstrip("/")) or "Claude Code",
+        "folder": ("~" + folder[len(home):]) if folder.startswith(home) else folder,
+        "branch": git_branch(folder) if folder else None,
         "app": app_name or "your terminal",
         "appPath": app_path,
         "title": title,
