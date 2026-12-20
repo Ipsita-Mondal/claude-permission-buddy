@@ -2,91 +2,229 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Pick your buddy</title>
+<title>Buddy dashboard</title>
 <style>
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; padding: 26px 28px; background: #fdf6e3; color: #1a1a2e;
-    font: 500 14px/1.4 -apple-system, "Helvetica Neue", sans-serif; user-select: none;
+    margin: 0; display: grid; grid-template-columns: 290px 1fr; background: #fdf6e3; color: #1a1a2e;
+    font: 500 14px/1.4 -apple-system, "Helvetica Neue", sans-serif;
   }
-  h1 { margin: 0 0 4px; font-size: 24px; font-weight: 900; }
-  .lead { margin: 0 0 20px; color: #555; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  aside { border-right: 3px solid #1a1a2e; padding: 20px 16px; overflow: auto; background: #fff8e6; }
+  main { padding: 22px 26px; overflow: auto; }
+  h1 { margin: 0 0 4px; font-size: 22px; font-weight: 900; }
+  h2 { margin: 0; font-size: 20px; font-weight: 900; }
+  .lead { margin: 0 0 16px; color: #666; font-size: 13px; }
   .buddy {
-    background: #fff; border: 3px solid #1a1a2e; border-radius: 20px; padding: 14px;
-    box-shadow: 0 6px 0 rgba(0,0,0,.18); display: flex; flex-direction: column; align-items: center; text-align: center;
+    display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 10px; padding: 10px;
+    background: #fff; border: 3px solid #1a1a2e; border-radius: 16px; cursor: pointer; text-align: left;
+    box-shadow: 0 4px 0 rgba(0,0,0,.15); font: inherit; color: inherit;
   }
-  .buddy.current { background: #fff4c2; box-shadow: 0 6px 0 #1a1a2e; }
-  .portrait { width: 150px; height: 150px; object-fit: contain; margin-bottom: 6px; }
-  .name { font-size: 20px; font-weight: 900; letter-spacing: .04em; }
-  .who { color: #555; font-size: 12.5px; min-height: 36px; margin: 2px 0 6px; }
-  .line { font-style: italic; font-size: 13px; min-height: 38px; }
-  .badge { font-size: 11px; font-weight: 800; color: #b8860b; height: 16px; }
-  .buttons { display: flex; gap: 8px; margin-top: 8px; width: 100%; }
-  button {
-    flex: 1; padding: 8px 0; border-radius: 12px; border: 2px solid #1a1a2e; cursor: pointer;
-    font: 800 13px -apple-system, sans-serif; box-shadow: 0 3px 0 #1a1a2e; background: #fff;
+  .buddy.selected { box-shadow: 0 4px 0 #1a1a2e; background: #fff4c2; }
+  .buddy img { width: 64px; height: 64px; object-fit: contain; flex: none; }
+  .buddy .name { font-weight: 900; font-size: 16px; }
+  .buddy .tag { font-size: 11px; font-weight: 800; color: #1f8a4c; }
+  .options { margin-top: 18px; padding-top: 14px; border-top: 2px dashed #c9b98a; }
+  .options label { display: block; font-weight: 800; font-size: 12px; letter-spacing: .06em; color: #5a5a5a; margin: 12px 0 6px; }
+  .segmented { display: flex; border: 2px solid #1a1a2e; border-radius: 10px; overflow: hidden; }
+  .segmented button { flex: 1; border: 0; padding: 7px 0; background: #fff; font: 800 13px -apple-system, sans-serif; cursor: pointer; }
+  .segmented button + button { border-left: 2px solid #1a1a2e; }
+  .segmented button.on { background: #ffd23f; }
+  .switch { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .head { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+  .head img { width: 90px; height: 90px; object-fit: contain; }
+  .head .who { color: #555; font-size: 13px; }
+  .use {
+    margin-left: auto; padding: 10px 18px; border-radius: 12px; border: 3px solid #1a1a2e; background: #ffd23f;
+    font: 900 15px -apple-system, sans-serif; box-shadow: 0 4px 0 #1a1a2e; cursor: pointer;
   }
-  button:active { transform: translateY(2px); box-shadow: 0 1px 0 #1a1a2e; }
-  .use { background: #ffd23f; }
-  .current .use { background: #3ccf7a; }
-  .foot { margin-top: 20px; color: #666; font-size: 12.5px; }
+  .use.current { background: #3ccf7a; }
+  .section { margin-top: 16px; background: #fff; border: 3px solid #1a1a2e; border-radius: 16px; padding: 14px 16px; }
+  .section h3 { margin: 0 0 2px; font-size: 15px; font-weight: 900; }
+  .section .hint { margin: 0 0 10px; font-size: 12px; color: #777; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; font-weight: 800; color: #444; margin-bottom: 4px; }
+  .row { display: flex; gap: 8px; align-items: stretch; }
+  input[type=text], textarea {
+    flex: 1; width: 100%; padding: 8px 10px; border: 2px solid #1a1a2e; border-radius: 10px; background: #fffdf7;
+    font: 14px -apple-system, sans-serif; color: #1a1a2e;
+  }
+  textarea { resize: vertical; min-height: 44px; }
+  input::placeholder, textarea::placeholder { color: #a39d8a; }
+  .hear {
+    flex: none; padding: 0 12px; border: 2px solid #1a1a2e; border-radius: 10px; background: #fff;
+    font: 800 13px -apple-system, sans-serif; cursor: pointer; box-shadow: 0 3px 0 #1a1a2e;
+  }
+  .actions { display: flex; gap: 10px; margin-top: 16px; align-items: center; }
+  .save {
+    padding: 11px 22px; border-radius: 12px; border: 3px solid #1a1a2e; background: #3ccf7a;
+    font: 900 15px -apple-system, sans-serif; box-shadow: 0 4px 0 #1a1a2e; cursor: pointer;
+  }
+  .reset { padding: 9px 16px; border-radius: 12px; border: 2px solid #1a1a2e; background: #fff; font: 800 13px -apple-system, sans-serif; cursor: pointer; }
+  button:active { transform: translateY(2px); }
+  .saved { color: #1f8a4c; font-weight: 800; opacity: 0; transition: opacity .3s; }
+  .saved.show { opacity: 1; }
+  .note { font-size: 12px; color: #777; margin-top: 10px; }
   kbd { border: 1px solid #aaa; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font: 12px ui-monospace, monospace; }
 </style>
 </head>
 <body>
-<h1>Pick your buddy</h1>
-<p class="lead">Who runs out when Claude Code needs your OK? Each one has its own voice and attitude.</p>
-<div class="grid" id="grid"></div>
-<p class="foot">Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>A</kbd> anywhere to ask your buddy a question out loud. A custom picture in <code>sprite.js</code> replaces a buddy's 3D model.</p>
+<aside>
+  <h1>Buddy dashboard</h1>
+  <p class="lead">Pick who runs out when Claude Code needs your OK, and write what they say.</p>
+  <div id="list"></div>
+  <div class="options">
+    <label>SIZE ON SCREEN</label>
+    <div class="segmented" id="size">
+      <button data-value="small">Small</button><button data-value="medium">Medium</button><button data-value="large">Large</button>
+    </div>
+    <label>ALLOW / DENY CARD</label>
+    <div class="switch"><input type="checkbox" id="card"> <span>Show the card with Allow and Deny</span></div>
+    <label>HAND BACK TO THE TERMINAL AFTER</label>
+    <div class="segmented" id="wait">
+      <button data-value="30">30s</button><button data-value="60">60s</button><button data-value="90">90s</button><button data-value="180">3 min</button>
+    </div>
+  </div>
+  <p class="note">Ask your buddy anything out loud: <kbd>⌃</kbd><kbd>⇧</kbd><kbd>A</kbd></p>
+</aside>
+<main id="editor"></main>
+
+<script src="defaults.js"></script>
+<script src="script.js" onerror="void 0"></script>
 <script src="sprite.js" onerror="void 0"></script>
 <script src="character.js" onerror="void 0"></script>
 <script>
 const BUDDIES = [
-  { id: 'naughty_kid', name: 'Chotu', who: 'A cheeky kid in a backwards cap. Teases you, wants snacks.',
-    line: '"Oyeee! Approve it... or you have to buy me snacks!"' },
-  { id: 'gadget_cat', name: 'Tinku', who: 'A helpful robot cat with a gadget for everything. Throws them, too.',
-    line: '"Hey buddy! I will throw a gadget if you won\'t approve!"' },
-  { id: 'silent_cat', name: 'Mishmish', who: 'A nervous cat who only meows. Subtitles translate.',
-    line: '"Meow? ...ahh! *gulp* ...meowww!"' },
+  { id: 'naughty_kid', title: 'Chotu', who: 'A cheeky kid in a backwards cap.' },
+  { id: 'gadget_cat', title: 'Tinku', who: 'A helpful robot cat who throws gadgets.' },
+  { id: 'silent_cat', title: 'Mishmish', who: 'A nervous cat who only meows.' },
 ];
+const FIELDS = [
+  { section: 'When Claude Code asks for permission', hint: 'The first thing your buddy does.' },
+  { key: 'bubble', label: 'Speech bubble (short)', kind: null },
+  { key: 'says', label: 'Says out loud, and in the subtitle bar', kind: 'permission', long: true },
+  { section: 'If you still haven’t answered', hint: 'Every 40 seconds until you answer.' },
+  { key: 'reminder', label: 'Speech bubble (short)', kind: null },
+  { key: 'saysAgain', label: 'Says out loud, and in the subtitle bar', kind: 'reminder', long: true },
+  { section: 'After you click the card', hint: 'A quick reaction in the bubble.' },
+  { key: 'allowed', label: 'When you click Allow', kind: null },
+  { key: 'denied', label: 'When you click Deny', kind: null },
+];
+const defaults = window.BUDDY_DEFAULTS || {};
+const scripts = JSON.parse(JSON.stringify(window.BUDDY_SCRIPTS || {}));
+const options = Object.assign({ size: 'medium', card: true, card_wait_seconds: 90 }, window.BUDDY_OPTIONS || {});
 const pictures = window.BUDDY_SPRITES || {};
 let current = window.BUDDY_CHARACTER || 'naughty_kid';
+let selected = current;
 
 function post(message) {
-  try { window.webkit.messageHandlers.buddy.postMessage(message); } catch (error) { /* plain browser */ }
+  try { window.webkit.messageHandlers.buddy.postMessage(message); } catch (error) { console.log(message); }
 }
+function pictureFor(id) { return window.BUDDY_SPRITE || pictures[id] || ('previews/' + id + '.png'); }
+function lineFor(id, key) { return (scripts[id] && scripts[id][key]) || ''; }
 
-function render() {
-  const grid = document.getElementById('grid');
-  grid.innerHTML = '';
+function renderList() {
+  const list = document.getElementById('list');
+  list.innerHTML = '';
   for (const buddy of BUDDIES) {
-    const card = document.createElement('div');
-    card.className = 'buddy' + (buddy.id === current ? ' current' : '');
-    const picture = window.BUDDY_SPRITE || pictures[buddy.id] || ('previews/' + buddy.id + '.png');
-    card.innerHTML = `
-      <img class="portrait" alt="">
-      <div class="name"></div>
-      <div class="who"></div>
-      <div class="line"></div>
-      <div class="badge">${buddy.id === current ? 'YOUR BUDDY' : ''}</div>
-      <div class="buttons"><button class="hear">▶ Hear</button><button class="use">${buddy.id === current ? '✓ Chosen' : 'Choose'}</button></div>`;
-    card.querySelector('.portrait').src = picture;
-    card.querySelector('.name').textContent = buddy.name;
-    card.querySelector('.who').textContent = buddy.who;
-    card.querySelector('.line').textContent = buddy.line;
-    card.querySelector('.hear').addEventListener('click', () => post({ type: 'pickerPreview', name: buddy.id }));
-    card.querySelector('.use').addEventListener('click', () => {
-      post({ type: 'pickerSelect', name: buddy.id });
-      post({ type: 'pickerPreview', name: buddy.id });
-      markCurrent(buddy.id);
-    });
-    grid.appendChild(card);
+    const button = document.createElement('button');
+    button.className = 'buddy' + (buddy.id === selected ? ' selected' : '');
+    button.innerHTML = '<img alt=""><div><div class="name"></div><div class="tag"></div></div>';
+    button.querySelector('img').src = pictureFor(buddy.id);
+    button.querySelector('.name').textContent = buddy.title;
+    button.querySelector('.tag').textContent = buddy.id === current ? 'YOUR BUDDY' : '';
+    button.addEventListener('click', () => { selected = buddy.id; renderList(); renderEditor(); });
+    list.appendChild(button);
   }
 }
 
-function markCurrent(name) { current = name; render(); }
-render();
+function renderEditor() {
+  const buddy = BUDDIES.find((b) => b.id === selected);
+  const editor = document.getElementById('editor');
+  editor.innerHTML = `
+    <div class="head"><img alt=""><div><h2></h2><div class="who"></div></div>
+      <button class="use"></button></div>`;
+  editor.querySelector('.head img').src = pictureFor(buddy.id);
+  editor.querySelector('h2').textContent = buddy.title + '’s script';
+  editor.querySelector('.who').textContent = buddy.who + ' Leave a box empty to use the default (shown in grey).';
+  const use = editor.querySelector('.use');
+  use.textContent = buddy.id === current ? '✓ Your buddy' : 'Make ' + buddy.title + ' my buddy';
+  use.classList.toggle('current', buddy.id === current);
+  use.addEventListener('click', () => { current = buddy.id; post({ type: 'pickerSelect', name: buddy.id }); renderList(); renderEditor(); });
+
+  let section = null;
+  for (const field of FIELDS) {
+    if (field.section) {
+      section = document.createElement('div');
+      section.className = 'section';
+      section.innerHTML = '<h3></h3><p class="hint"></p>';
+      section.querySelector('h3').textContent = field.section;
+      section.querySelector('.hint').textContent = field.hint;
+      editor.appendChild(section);
+      continue;
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    wrap.innerHTML = '<label></label><div class="row"></div>';
+    wrap.querySelector('label').textContent = field.label;
+    const input = document.createElement(field.long ? 'textarea' : 'input');
+    if (!field.long) input.type = 'text';
+    input.dataset.key = field.key;
+    input.maxLength = 300;
+    input.placeholder = (defaults[buddy.id] || {})[field.key] || '';
+    input.value = lineFor(buddy.id, field.key);
+    wrap.querySelector('.row').appendChild(input);
+    if (field.kind) {
+      const hear = document.createElement('button');
+      hear.className = 'hear';
+      hear.textContent = '▶ Hear';
+      hear.title = 'Saves, then plays this line in ' + buddy.title + '’s voice (the first time takes a few seconds)';
+      hear.addEventListener('click', () => { save(); post({ type: 'pickerPreview', name: buddy.id, kind: field.kind }); });
+      wrap.querySelector('.row').appendChild(hear);
+    }
+    section.appendChild(wrap);
+  }
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.innerHTML = '<button class="save">Save script</button><button class="reset">Reset to default</button><span class="saved">Saved ✓</span>';
+  actions.querySelector('.save').addEventListener('click', save);
+  actions.querySelector('.reset').addEventListener('click', () => {
+    for (const input of editor.querySelectorAll('[data-key]')) input.value = '';
+    save();
+  });
+  editor.appendChild(actions);
+}
+
+function save() {
+  const script = {};
+  for (const input of document.querySelectorAll('#editor [data-key]')) script[input.dataset.key] = input.value.trim();
+  scripts[selected] = script;
+  post({ type: 'saveScript', name: selected, script });
+  const saved = document.querySelector('.saved');
+  saved.classList.add('show');
+  setTimeout(() => saved.classList.remove('show'), 1500);
+}
+
+function setUpOptions() {
+  const segmented = (id, key, parse) => {
+    const group = document.getElementById(id);
+    const paint = () => { for (const b of group.children) b.classList.toggle('on', String(options[key]) === b.dataset.value); };
+    for (const b of group.children) {
+      b.addEventListener('click', () => { options[key] = parse(b.dataset.value); post({ type: 'setOption', key, value: options[key] }); paint(); });
+    }
+    paint();
+  };
+  segmented('size', 'size', (v) => v);
+  segmented('wait', 'card_wait_seconds', (v) => Number(v));
+  const card = document.getElementById('card');
+  card.checked = options.card !== false;
+  card.addEventListener('change', () => { options.card = card.checked; post({ type: 'setOption', key: 'card', value: card.checked }); });
+}
+
+function markCurrent(name) { current = name; renderList(); renderEditor(); }
+renderList();
+renderEditor();
+setUpOptions();
 </script>
 </body>
 </html>

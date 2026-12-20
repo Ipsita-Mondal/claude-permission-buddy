@@ -89,7 +89,7 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
 
     // set_character.sh, the picker and a new sprite.js all take effect without a restart.
     private func pageFilesStamp() -> String {
-        ["character.js", "sprite.js", "animations.js", "dist/buddy.js"].map { name -> String in
+        ["character.js", "script.js", "sprite.js", "animations.js", "dist/buddy.js"].map { name -> String in
             let path = webDirectory.appendingPathComponent(name).path
             let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date
             return "\(date?.timeIntervalSince1970 ?? 0)"
@@ -149,9 +149,19 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
         case "ask": finishListening(send: true)
         case "cancelAsk": finishListening(send: false)
         case "pickerPreview":
-            if let name = body["name"] as? String { previewVoice(name) }
+            if let name = body["name"] as? String { previewVoice(name, kind: body["kind"] as? String ?? "permission") }
         case "pickerSelect":
             if let name = body["name"] as? String { selectCharacter(name) }
+        case "saveScript":
+            if let name = body["name"] as? String, let script = body["script"] as? [String: Any] {
+                saveScript(name: name, script: script)
+            }
+        case "setOption":
+            if let key = body["key"] as? String, ["size", "card", "card_wait_seconds"].contains(key) {
+                var config = readConfig()
+                config[key] = body["value"]
+                writeConfig(config)
+            }
         default: break
         }
     }
@@ -256,6 +266,40 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
         return config
     }
 
+    private func writeConfig(_ config: [String: Any]) {
+        if let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: supportDirectory.appendingPathComponent("config.json"))
+        }
+        writePageScript(config)
+    }
+
+    /// web/script.js: your lines and options, read by the buddy and the dashboard.
+    private func writePageScript(_ config: [String: Any]) {
+        let scripts = config["scripts"] as? [String: Any] ?? [:]
+        var options: [String: Any] = [:]
+        for key in ["size", "card", "card_wait_seconds"] { if let value = config[key] { options[key] = value } }
+        let scriptsJSON = (try? JSONSerialization.data(withJSONObject: scripts)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let optionsJSON = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let text = "window.BUDDY_SCRIPTS = \(scriptsJSON);\nwindow.BUDDY_OPTIONS = \(optionsJSON);\n"
+        try? text.write(to: webDirectory.appendingPathComponent("script.js"), atomically: true, encoding: .utf8)
+        reloadIfCharacterChanged()
+    }
+
+    private func saveScript(name: String, script: [String: Any]) {
+        guard ["naughty_kid", "gadget_cat", "silent_cat"].contains(name) else { return }
+        var config = readConfig()
+        var scripts = config["scripts"] as? [String: Any] ?? [:]
+        // keep only filled-in lines; an empty field means "use the default"
+        let kept = script.compactMapValues { value -> String? in
+            guard let text = value as? String else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : String(trimmed.prefix(300))
+        }
+        scripts[name] = kept.isEmpty ? nil : kept
+        config["scripts"] = scripts
+        writeConfig(config)
+    }
+
     private func currentCharacter() -> String {
         readConfig()["buddy_voice"] as? String ?? "naughty_kid"
     }
@@ -271,7 +315,7 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
             statusItem.button?.title = "Buddy"
         }
         let menu = NSMenu()
-        menu.addItem(withTitle: "Pick your buddy…", action: #selector(openPicker), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Buddy dashboard…", action: #selector(openPicker), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Ask buddy  (⌃⇧A)", action: #selector(toggleListening), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Wake buddy (test)", action: #selector(testWake), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -292,42 +336,26 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
         if pickerWindow == nil {
             let configuration = WKWebViewConfiguration()
             configuration.userContentController.add(self, name: "buddy")
-            let pickerView = WKWebView(frame: NSRect(x: 0, y: 0, width: 760, height: 500), configuration: configuration)
+            let pickerView = WKWebView(frame: NSRect(x: 0, y: 0, width: 980, height: 700), configuration: configuration)
             pickerView.loadFileURL(webDirectory.appendingPathComponent("picker.html"), allowingReadAccessTo: webDirectory)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 500),
-                                  styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-            window.title = "Pick your buddy"
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 700),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "Buddy dashboard"
             window.contentView = pickerView
             window.isReleasedWhenClosed = false
             window.center()
             pickerWindow = window
             pickerWebView = pickerView
         }
+        else { pickerWebView?.reload() }
         NSApp.activate(ignoringOtherApps: true)
         pickerWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private func previewVoice(_ name: String) {
-        // Plays the character's alert line (cached after the first time).
-        let venvPython = supportDirectory.appendingPathComponent("kokoro-venv/bin/python").path
-        let script = supportDirectory.appendingPathComponent("kokoro_characters.py").path
-        DispatchQueue.global().async {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: venvPython)
-            process.arguments = ["-I", script, "--cached", name, "permission"]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            guard (try? process.run()) != nil else { return }
-            process.waitUntilExit()
-            let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            guard let path = text.split(separator: "\n").last.map(String.init),
-                  FileManager.default.fileExists(atPath: path) else { return }
-            let player = Process()
-            player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
-            player.arguments = [path]
-            try? player.run()
-        }
+    private func previewVoice(_ name: String, kind: String) {
+        // plays the character's line with your script (made and cached the first time)
+        guard ["permission", "reminder"].contains(kind) else { return }
+        speak(["--line", name, kind])
     }
 
     private func selectCharacter(_ name: String) {
@@ -336,11 +364,8 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
             to: webDirectory.appendingPathComponent("character.js"), atomically: true, encoding: .utf8)
         var config = readConfig()
         config["buddy_voice"] = name
-        if let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: supportDirectory.appendingPathComponent("config.json"))
-        }
+        writeConfig(config)   // also reloads the overlay with the new character
         pickerWebView?.evaluateJavaScript("markCurrent(\(javaScriptString(name)))", completionHandler: nil)
-        reloadIfCharacterChanged()   // the overlay picks up the new character right away
     }
 
     // MARK: push-to-talk
