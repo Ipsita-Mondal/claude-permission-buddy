@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.permission-buddy</string>
+  <key>CFBundleName</key><string>PermissionBuddy</string>
+  <key>CFBundleDisplayName</key><string>Permission Buddy</string>
+  <key>CFBundleExecutable</key><string>PermissionBuddy</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>2.0</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Push-to-talk (Control-Shift-A): the buddy listens to your question.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Push-to-talk turns your spoken question into text for the buddy.</string>
+</dict>
+</plist>

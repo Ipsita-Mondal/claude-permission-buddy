@@ -1,5 +1,5 @@
 #!/bin/bash
-# Picks the buddy character and its matching Kokoro voice.
+# Picks the buddy character and its matching Kokoro voice (the menu bar picker does the same).
 # Usage: set_character.sh <naughty_kid|gadget_cat|silent_cat>
 set -e
 CHARACTER="${1:-}"
@@ -17,5 +17,5 @@ except Exception: config = {}
 config["buddy_voice"] = character
 json.dump(config, open(path, "w"), indent=2)
 PY
-pkill -x PermissionBuddy 2>/dev/null || true   # it reloads the character on its next alert
+# a running buddy notices the new character.js and reloads by itself
 echo "Buddy is now $CHARACTER. Try: $TARGET/trigger.sh permission test"
