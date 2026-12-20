@@ -138,6 +138,7 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
             return
         }
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        if type != "rects" { log("page message \(type) \(body["name"] as? String ?? "") \(body["kind"] as? String ?? "")") }
         switch type {
         case "rects":
             let rawRects = body["rects"] as? [[Double]] ?? []
@@ -220,6 +221,10 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
             speak(["reminder", messageText])
         case "request":
             showRequest(requestId: messageText)
+        case "preview":
+            // trigger.sh preview CHARACTER [permission|reminder]: the dashboard's Hear, from a shell
+            let parts = messageText.split(separator: " ").map(String.init)
+            if let name = parts.first { previewVoice(name, kind: parts.count > 1 ? parts[1] : "permission") }
         case "request_done":
             if activeRequestId == messageText {
                 activeRequestId = nil
@@ -257,6 +262,16 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
         try? answerData.write(to: answersURL.appendingPathComponent("\(requestId).json"))
         if activeRequestId == requestId { activeRequestId = nil }
         runInPage("window.buddy.hideRequest(\(javaScriptString(decision)))")
+    }
+
+    private func log(_ line: String) {
+        let logURL = supportDirectory.appendingPathComponent("speak.log")
+        if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            handle.seekToEndOfFile()
+            handle.write(Data("\(Date()) \(line)\n".utf8))
+            try? handle.close()
+        }
     }
 
     private func speak(_ arguments: [String]) {
