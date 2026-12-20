@@ -89,7 +89,7 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
 
     // set_character.sh, the picker and a new sprite.js all take effect without a restart.
     private func pageFilesStamp() -> String {
-        ["character.js", "sprite.js", "dist/buddy.js"].map { name -> String in
+        ["character.js", "sprite.js", "animations.js", "dist/buddy.js"].map { name -> String in
             let path = webDirectory.appendingPathComponent(name).path
             let date = (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate]) as? Date
             return "\(date?.timeIntervalSince1970 ?? 0)"

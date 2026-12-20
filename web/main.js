@@ -218,60 +218,75 @@ function removeWhiteBackground(image) {
   context.putImageData(imageData, 0, 0);
   return canvas;
 }
+// A character can also have animations (animations.js, made by tools/make_animation.py from a
+// video): "run" plays while running, "ask" while popping up, waving and standing by the card.
+// The still picture fills in for whichever is missing.
 const spriteSource = window.BUDDY_SPRITE || (window.BUDDY_SPRITES || {})[window.BUDDY_CHARACTER];
-if (spriteSource) {
-  const spriteImage = new Image();
-  spriteImage.onload = () => {
-    const spriteTexture = new THREE.CanvasTexture(removeWhiteBackground(spriteImage));
-    spriteTexture.colorSpace = THREE.SRGBColorSpace;
-    spriteTexture.needsUpdate = true;
-    const spriteHeightUnits = 1.9;
-    const spriteWidthUnits = spriteHeightUnits * (spriteImage.width / spriteImage.height);
-    const spriteMaterial = new THREE.MeshBasicMaterial({ map: spriteTexture, transparent: true });
+const animationSet = (window.BUDDY_ANIMATIONS || {})[window.BUDDY_CHARACTER] || {};
+const SPRITE_HEIGHT_UNITS = 1.9;
+const spriteClips = {};      // still | run | ask -> { mesh, texture, frames, columns, rows, fps, facing, width }
+let activeClipName = null;
 
-    // A plane showing only part of the picture. u/v are 0..1 picture coords (v from the TOP).
-    function makePictureSlice(uLeft, vTop, uRight, vBottom) {
-      const sliceGeometry = new THREE.PlaneGeometry(
-        (uRight - uLeft) * spriteWidthUnits, (vBottom - vTop) * spriteHeightUnits
-      );
-      const uvAttribute = sliceGeometry.attributes.uv;
-      for (let vertexIndex = 0; vertexIndex < uvAttribute.count; vertexIndex++) {
-        const uValue = uvAttribute.getX(vertexIndex) === 0 ? uLeft : uRight;
-        const vValue = uvAttribute.getY(vertexIndex) === 1 ? 1 - vTop : 1 - vBottom;
-        uvAttribute.setXY(vertexIndex, uValue, vValue);
-      }
-      return new THREE.Mesh(sliceGeometry, spriteMaterial);
-    }
+// The whole picture moves as one piece (cutting it into legs looked like four legs):
+// it hops, squashes and stretches from the feet, leans, and casts a soft shadow.
+function ensureSpriteRig() {
+  if (spriteMesh) return;
+  spriteMesh = new THREE.Group();
+  spriteBody = new THREE.Group();          // pivot at the feet, so squash keeps him on the ground
+  spriteBody.position.y = -SPRITE_HEIGHT_UNITS / 2;
+  spriteShadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
+  spriteShadow.scale.set(1, 0.14, 1);
+  spriteShadow.userData.baseWidth = 1;
+  spriteShadow.position.set(0, -SPRITE_HEIGHT_UNITS / 2 + 0.02, -0.05);
+  spriteMesh.add(spriteShadow, spriteBody);
+  spriteMesh.position.y = 0.2;
+  character.add(spriteMesh);
+  bubbleHeightUnits = 1.55; // just above the head
+  bubble.classList.add('small');
+  facingGroup.visible = false;
+  spriteMode = true;
+  RUN_SPEED_PIXELS_PER_SECOND = 380;
+  CHARACTER_SCALE_PIXELS = computeCharacterScale();
+  SCREEN_MARGIN = CHARACTER_SCALE_PIXELS * 1.2;
+  character.scale.setScalar(CHARACTER_SCALE_PIXELS);
+  useBottomCornersOnly();
+  layoutPanels();
+}
 
-    // The whole picture moves as one piece (cutting it into legs looked like four legs):
-    // it hops, squashes and stretches from the feet, leans, and casts a soft shadow.
-    spriteMesh = new THREE.Group();
-    spriteBody = new THREE.Group();          // pivot at the feet, so squash keeps him on the ground
-    spriteBody.position.y = -spriteHeightUnits / 2;
-    const wholePicture = makePictureSlice(0, 0, 1, 1);
-    wholePicture.position.y = spriteHeightUnits / 2;
-    wholePicture.renderOrder = 2;
-    spriteBody.add(wholePicture);
-    spriteShadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
-    spriteShadow.scale.set(spriteWidthUnits * 0.8, 0.14, 1);
-    spriteShadow.userData.baseWidth = spriteWidthUnits * 0.8;
-    spriteShadow.position.set(0, -spriteHeightUnits / 2 + 0.02, -0.05);
-    spriteMesh.add(spriteShadow, spriteBody);
-    spriteMesh.position.y = 0.2;
-    character.add(spriteMesh);
-    bubbleHeightUnits = 1.55; // just above the head
-    bubble.classList.add('small');
-    facingGroup.visible = false;
-    spriteMode = true;
-    RUN_SPEED_PIXELS_PER_SECOND = 380;
-    CHARACTER_SCALE_PIXELS = computeCharacterScale();
-    SCREEN_MARGIN = CHARACTER_SCALE_PIXELS * 1.2;
-    character.scale.setScalar(CHARACTER_SCALE_PIXELS);
-    useBottomCornersOnly();
-    layoutPanels();
+function setClipFrame(clip, frameIndex) {
+  const column = frameIndex % clip.columns;
+  const row = Math.floor(frameIndex / clip.columns);
+  clip.texture.offset.set(column / clip.columns, 1 - (row + 1) / clip.rows);
+}
+
+function loadClip(name, url, grid) {
+  const image = new Image();
+  image.onload = () => {
+    const columns = grid.columns || 1, rows = grid.rows || 1;
+    const texture = new THREE.CanvasTexture(removeWhiteBackground(image));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.repeat.set(1 / columns, 1 / rows);
+    texture.needsUpdate = true;
+    const tileAspect = (image.width / columns) / (image.height / rows);
+    const width = SPRITE_HEIGHT_UNITS * tileAspect;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, SPRITE_HEIGHT_UNITS),
+      new THREE.MeshBasicMaterial({ map: texture, transparent: true }));
+    mesh.position.y = SPRITE_HEIGHT_UNITS / 2;
+    mesh.renderOrder = 2;
+    mesh.visible = false;
+    ensureSpriteRig();
+    spriteBody.add(mesh);
+    spriteClips[name] = { mesh, texture, width, columns, rows,
+      frames: grid.frames || 1, fps: grid.fps || 1, facing: grid.facing || 'left' };
+    setClipFrame(spriteClips[name], 0);
   };
-  spriteImage.src = spriteSource;
+  image.src = url;
+}
+
+if (spriteSource) loadClip('still', spriteSource, { facing: 'left' });
+for (const clipName of ['run', 'ask']) {
+  if (animationSet[clipName] && animationSet[clipName].sheet) loadClip(clipName, animationSet[clipName].sheet, animationSet[clipName]);
 }
 
 // ---------- speech bubble ----------
@@ -636,9 +651,30 @@ function updateBubblePosition() {
 }
 
 function animateSprite(deltaSeconds) {
-  const facingSign = lastDirectionX >= 0 ? -1 : 1; // artwork faces left; flip when running right
+  // pick the clip for what he's doing
+  // your clips win over the still picture in every state
+  const preference = state === 'running' ? ['run', 'ask', 'still'] : ['ask', 'run', 'still'];
+  const clipName = preference.find((name) => spriteClips[name]);
+  if (!clipName) return;
+  const clip = spriteClips[clipName];
+  if (clipName !== activeClipName) {
+    for (const [name, other] of Object.entries(spriteClips)) other.mesh.visible = name === clipName;
+    activeClipName = clipName;
+    spriteShadow.userData.baseWidth = clip.width * 0.8;
+  }
+  const animated = clip.frames > 1;
+  if (animated) setClipFrame(clip, Math.floor(clockSeconds * clip.fps) % clip.frames);
+
+  // which way it faces: a still picture faces left, a run clip says which way it was drawn
+  const goingRight = lastDirectionX >= 0;
+  const facingSign = clip.facing === 'front' ? 1 : clip.facing === 'right' ? (goingRight ? 1 : -1) : (goingRight ? -1 : 1);
+
   let hop = 0, lean = 0, stretch = 1;
-  if (state === 'running') {
+  if (animated) {
+    // the drawing already moves; add only a light bounce while running
+    if (state === 'running') { hop = Math.abs(Math.sin(runPhase * 0.5)) * 0.06; lean = 0.04; }
+    else if (state === 'waking') { const pop = Math.min(stateElapsedSeconds / 0.5, 1); stretch = 0.6 + 0.4 * pop; }
+  } else if (state === 'running') {
     // a bouncy run: up on the stride, squashed on landing, leaning into the run
     const stride = Math.sin(runPhase * 0.5);
     hop = Math.abs(stride) * 0.22;
@@ -659,11 +695,11 @@ function animateSprite(deltaSeconds) {
     stretch = 1 + Math.sin(clockSeconds * 2.4) * 0.025;
     lean = Math.sin(clockSeconds * 1.3) * 0.03;
   }
-  if (clockSeconds < speakingUntilSeconds) stretch += Math.abs(Math.sin(clockSeconds * 18)) * 0.03; // talking
+  if (!animated && clockSeconds < speakingUntilSeconds) stretch += Math.abs(Math.sin(clockSeconds * 18)) * 0.03; // talking
   spriteMesh.position.y = 0.2;
   spriteMesh.scale.set(facingSign, 1, 1);
-  spriteBody.position.y = -0.95 + hop;      // feet stay at the bottom of the 1.9-unit picture
-  spriteBody.rotation.z = lean;
+  spriteBody.position.y = -SPRITE_HEIGHT_UNITS / 2 + hop;   // feet stay on the ground line
+  spriteBody.rotation.z = lean * (clip.facing === 'right' ? -1 : 1);
   spriteBody.scale.set(1 / Math.sqrt(stretch), stretch, 1);
   spriteShadow.scale.x = spriteShadow.userData.baseWidth * (1 - hop * 0.9);
   spriteShadow.material.opacity = 0.18 * (1 - hop * 1.5);

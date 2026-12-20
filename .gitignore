@@ -1,6 +1,8 @@
 node_modules/
 web/dist/
 web/sprite.js
+web/animations.js
+web/anim/
 assets/
 previews/
 voices.generated.json
