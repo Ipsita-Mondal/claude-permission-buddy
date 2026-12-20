@@ -15,19 +15,35 @@ import silentCatModelUrl from './models/silent_cat.glb';
 const CHARACTERS = {
   naughty_kid: {
     model: kidModelUrl,
+    name: 'CHOTU',
     bubble: 'oyeee! approve it or buy me snacks!',
     reminder: 'still waiting?? double snacks now!',
+    says: 'Oyeee! Approve it... or you have to buy me snacks! Hehehe!',
+    saysAgain: 'Oyeee! Still waiting? Approve it now... or it\'s double snacks! Hee hee hee!',
+    allowed: 'yayyy! snacks later, okay?',
+    denied: 'hmph! no snacks then...',
   },
   gadget_cat: {
     model: gadgetCatModelUrl,
+    name: 'TINKU',
     bubble: 'hey buddy! approve... or I throw a gadget!',
     reminder: 'still no?? here comes the gadget!',
+    says: 'Hey buddy! I will throw a gadget... if you won\'t approve!',
+    saysAgain: 'Still not approved? Okay... here comes the gadget!',
+    allowed: 'gadget saved for later!',
+    denied: 'okay okay, gadget away...',
     throwsGadget: true,
   },
   silent_cat: {
     model: silentCatModelUrl,
+    name: 'MISHMISH',
     bubble: 'MEOW?!! (approve!!)',
     reminder: '*gulp* ...meow? (approve!!)',
+    says: 'Meow? ...ahh! *gulp* ...meowww! (please approve!)',
+    saysAgain: '*gulp* ...meow? (still waiting!)',
+    allowed: 'purrrr!',
+    denied: '*sad meow*',
+    meowsOnly: true,
   },
 };
 const activeCharacter = CHARACTERS[window.BUDDY_CHARACTER] || CHARACTERS.naughty_kid;
@@ -36,7 +52,7 @@ let viewportWidth = window.innerWidth;
 let viewportHeight = window.innerHeight;
 let spriteMode = false;
 function computeCharacterScale() {
-  return spriteMode ? Math.min(58, viewportHeight / 15) : Math.min(150, viewportHeight / 6);
+  return spriteMode ? Math.min(118, viewportHeight / 7.5) : Math.min(150, viewportHeight / 6);
 }
 let CHARACTER_SCALE_PIXELS = computeCharacterScale();
 let RUN_SPEED_PIXELS_PER_SECOND = 650;
@@ -168,7 +184,8 @@ new GLTFLoader().load(activeCharacter.model, (gltf) => {
 // window.BUDDY_SPRITES[<character name>] (just that one), show that picture
 // (a flat character) instead of the 3D robot, running along the bottom of the screen.
 let spriteMesh = null;
-let spriteLegs = [];
+let spriteBody = null;
+let spriteShadow = null;
 let bubbleHeightUnits = 1.35; // just above the antenna
 
 // Makes the white backdrop transparent by flood-filling from the image edges, so
@@ -226,26 +243,21 @@ if (spriteSource) {
       return new THREE.Mesh(sliceGeometry, spriteMaterial);
     }
 
-    const HIP_LINE = 0.80; // where the legs start, as a fraction of picture height
+    // The whole picture moves as one piece (cutting it into legs looked like four legs):
+    // it hops, squashes and stretches from the feet, leans, and casts a soft shadow.
     spriteMesh = new THREE.Group();
-    const upperBody = makePictureSlice(0, 0, 1, HIP_LINE);
-    upperBody.position.y = spriteHeightUnits / 2 - (HIP_LINE * spriteHeightUnits) / 2;
-    upperBody.renderOrder = 2;
-    spriteMesh.add(upperBody);
-
-    const hipY = spriteHeightUnits / 2 - HIP_LINE * spriteHeightUnits;
-    const legLengthUnits = (1 - HIP_LINE) * spriteHeightUnits;
-    spriteLegs = [];
-    for (const [uLeft, uRight] of [[0, 0.5], [0.5, 1]]) {
-      const legPivot = new THREE.Group();
-      legPivot.position.set(((uLeft + uRight) / 2 - 0.5) * spriteWidthUnits, hipY + 0.06, -0.01);
-      const legSlice = makePictureSlice(uLeft, HIP_LINE - 0.03, uRight, 1);
-      legSlice.position.y = -(legLengthUnits + 0.06) / 2;
-      legPivot.add(legSlice);
-      spriteMesh.add(legPivot);
-      spriteLegs.push(legPivot);
-    }
-
+    spriteBody = new THREE.Group();          // pivot at the feet, so squash keeps him on the ground
+    spriteBody.position.y = -spriteHeightUnits / 2;
+    const wholePicture = makePictureSlice(0, 0, 1, 1);
+    wholePicture.position.y = spriteHeightUnits / 2;
+    wholePicture.renderOrder = 2;
+    spriteBody.add(wholePicture);
+    spriteShadow = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false }));
+    spriteShadow.scale.set(spriteWidthUnits * 0.8, 0.14, 1);
+    spriteShadow.userData.baseWidth = spriteWidthUnits * 0.8;
+    spriteShadow.position.set(0, -spriteHeightUnits / 2 + 0.02, -0.05);
+    spriteMesh.add(spriteShadow, spriteBody);
     spriteMesh.position.y = 0.2;
     character.add(spriteMesh);
     bubbleHeightUnits = 1.55; // just above the head
@@ -257,6 +269,7 @@ if (spriteSource) {
     SCREEN_MARGIN = CHARACTER_SCALE_PIXELS * 1.2;
     character.scale.setScalar(CHARACTER_SCALE_PIXELS);
     useBottomCornersOnly();
+    layoutPanels();
   };
   spriteImage.src = spriteSource;
 }
@@ -268,6 +281,83 @@ function showBubble(textValue) {
   bubble.style.opacity = '1';
 }
 function hideBubble() { bubble.style.opacity = '0'; }
+
+// ---------- subtitle bar, Allow/Deny card, listening pill ----------
+const subtitleElement = document.getElementById('subtitle');
+const cardElement = document.getElementById('card');
+const listenElement = document.getElementById('listen');
+const element = (id) => document.getElementById(id);
+let subtitleTimer = 0;
+
+function postToApp(message) {
+  try { window.webkit.messageHandlers.buddy.postMessage(message); } catch (error) { /* plain browser */ }
+}
+
+// The overlay lets clicks through except over these; the app asks the page where they are.
+function reportClickableAreas() {
+  const rects = [cardElement, listenElement]
+    .filter((panel) => panel && !panel.classList.contains('hidden'))
+    .map((panel) => { const r = panel.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+  postToApp({ type: 'rects', rects });
+}
+setInterval(reportClickableAreas, 500);
+
+function layoutPanels() {
+  if (!cardElement) return;
+  // the card sits just left of the buddy's standing spot, above the subtitle bar
+  cardElement.style.right = Math.round(SCREEN_MARGIN + CHARACTER_SCALE_PIXELS * 0.75 + 12) + 'px';
+  // in picture mode the buddy runs along the bottom edge, so everything sits above him
+  subtitleElement.style.bottom = '16px';
+  listenElement.style.bottom = '112px';
+  cardElement.style.bottom = spriteMode ? '200px' : '120px';
+}
+
+function sayInBubble(text) {
+  pendingBubbleText = text;
+  showBubble(text);
+}
+
+function showSubtitle(name, text, seconds) {
+  element('subtitle-name').textContent = name;
+  element('subtitle-text').textContent = text;
+  subtitleElement.classList.remove('hidden');
+  clearTimeout(subtitleTimer);
+  subtitleTimer = setTimeout(() => subtitleElement.classList.add('hidden'), (seconds || 6) * 1000);
+}
+
+let cardCountdownTimer = 0;
+function fillCard(request) {
+  element('card-name').textContent = activeCharacter.name + ': ';
+  element('card-line').textContent = activeCharacter.bubble;
+  element('card-project').textContent = request.project + ' needs your OK';
+  element('card-tool').textContent = request.tool;
+  element('card-title').textContent = request.title;
+  element('card-detail').textContent = request.detail || '';
+  element('card-detail').style.display = request.detail ? '' : 'none';
+  for (const button of cardElement.querySelectorAll('button')) button.disabled = false;
+  let secondsLeft = request.waitSeconds || 90;
+  const tick = () => { element('card-timer').textContent = 'back to the terminal in ' + secondsLeft + 's'; };
+  tick();
+  clearInterval(cardCountdownTimer);
+  cardCountdownTimer = setInterval(() => { secondsLeft = Math.max(0, secondsLeft - 1); tick(); }, 1000);
+}
+
+function answerCard(decision) {
+  if (!requestActive) return;
+  for (const button of cardElement.querySelectorAll('button')) button.disabled = true;
+  postToApp({ type: 'answer', id: requestActive.id, decision });
+  buddy.hideRequest(decision);   // the app confirms with the same call; it's harmless twice
+}
+element('card-allow').addEventListener('click', () => answerCard('allow'));
+element('card-deny').addEventListener('click', () => answerCard('deny'));
+element('card-terminal').addEventListener('click', () => answerCard('terminal'));
+element('listen-ask').addEventListener('click', () => postToApp({ type: 'ask' }));
+element('listen-cancel').addEventListener('click', () => postToApp({ type: 'cancelAsk' }));
+
+function goToStandingSpot() {
+  if (state === 'running') currentCornerIndex = standCornerIndex;
+  else if (state === 'standing' && !standMode) setState('running');
+}
 
 // ---------- thrown gadgets (Tinku only) ----------
 // A little original gizmo: orange box, glowing button, springy antenna. Lives in the
@@ -327,12 +417,21 @@ function updateGadgets(deltaSeconds) {
 // ---------- state machine ----------
 let bottomCornersOnly = false;
 let cornerSequence = [];
+let standCornerIndex = 0;
+let standMode = false;      // true while the card is up or the buddy is answering
+let requestActive = null;   // the request shown on the card
+let askActive = false;
+function nextCornerAfter(cornerIndex) {
+  return standMode ? standCornerIndex : (cornerIndex + 1) % cornerSequence.length;
+}
 function buildCornerSequence() {
   const bottomLeft  = { x: -viewportWidth / 2 + SCREEN_MARGIN, y: -viewportHeight / 2 + SCREEN_MARGIN * 1.1 };
   const topRight    = { x:  viewportWidth / 2 - SCREEN_MARGIN, y:  viewportHeight / 2 - SCREEN_MARGIN * 1.6 };
   const bottomRight = { x:  viewportWidth / 2 - SCREEN_MARGIN, y: -viewportHeight / 2 + SCREEN_MARGIN * 1.1 };
   const topLeft     = { x: -viewportWidth / 2 + SCREEN_MARGIN, y:  viewportHeight / 2 - SCREEN_MARGIN * 1.6 };
   cornerSequence = bottomCornersOnly ? [bottomLeft, bottomRight] : [bottomLeft, topRight, bottomRight, topLeft];
+  standCornerIndex = cornerSequence.indexOf(bottomRight);
+  layoutPanels();
 }
 buildCornerSequence();
 
@@ -377,27 +476,109 @@ function notifyNative(messageName) {
   try { window.webkit.messageHandlers.buddy.postMessage(messageName); } catch (error) { /* running in a plain browser */ }
 }
 
+function wakeUp(bubbleText) {
+  awakeElapsedSeconds = 0;
+  if (state === 'hidden' || state === 'sleeping') {
+    notifyNative('awake');
+    currentCornerIndex = 0;
+    placeAtCorner(0);
+    character.visible = true;
+    character.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.2);
+    pendingBubbleText = bubbleText;
+    setState('waking');
+    return true;
+  }
+  return false;
+}
+
 const buddy = {
   wake(messageText) {
-    awakeElapsedSeconds = 0;
-    if (state === 'hidden' || state === 'sleeping') {
-      notifyNative('awake');
-      currentCornerIndex = 0;
-      placeAtCorner(0);
-      character.visible = true;
-      character.scale.setScalar(CHARACTER_SCALE_PIXELS * 0.2);
-      pendingBubbleText = activeCharacter.bubble;
-      setState('waking');
+    if (wakeUp(activeCharacter.bubble)) {
+      showSubtitle(activeCharacter.name, activeCharacter.says, 6);
     } else {
       pendingBubbleText = messageText || activeCharacter.reminder;
-      showBubble(pendingBubbleText);
+      if (!requestActive) showBubble(pendingBubbleText);
+      showSubtitle(activeCharacter.name, activeCharacter.saysAgain, 6);
     }
     speakingUntilSeconds = clockSeconds + 2.2;
   },
-  sleep() {
-    if (state === 'hidden') return;
+  sleep(force) {
+    if (state === 'hidden') return true;
+    if ((requestActive || askActive) && !force) return true;   // another session's "clear" mustn't hide the card
     hideBubble();
+    standMode = false;
     setState('sleeping');
+    return true;
+  },
+  // Allow/Deny card for a PermissionRequest (see hook/permission-request.py)
+  showRequest(request) {
+    requestActive = request;
+    standMode = true;
+    fillCard(request);
+    if (!wakeUp(activeCharacter.bubble)) goToStandingSpot();
+    hideBubble();
+    cardElement.classList.remove('hidden');
+    showSubtitle(activeCharacter.name, activeCharacter.says, 6);
+    speakingUntilSeconds = clockSeconds + 2.5;
+    awakeElapsedSeconds = 0;
+    setTimeout(reportClickableAreas, 50);
+    return true;
+  },
+  hideRequest(decision) {
+    if (!requestActive) return true;
+    requestActive = null;
+    clearInterval(cardCountdownTimer);
+    cardElement.classList.add('hidden');
+    reportClickableAreas();
+    standMode = askActive;
+    const reaction = decision === 'allow' ? activeCharacter.allowed
+      : decision === 'deny' ? activeCharacter.denied : 'okay, answer me in the terminal!';
+    sayInBubble(reaction);
+    speakingUntilSeconds = clockSeconds + 1.5;
+    if (decision === 'allow' || decision === 'deny') {
+      setTimeout(() => { if (!requestActive && !askActive) buddy.sleep(); }, 2200);
+    }
+    return true;
+  },
+  subtitle(name, text, seconds) { showSubtitle(name, text, seconds); return true; },
+  // push-to-talk (the app does the listening and asking)
+  startAsk() {
+    askActive = true;
+    standMode = true;
+    awakeElapsedSeconds = 0;
+    if (!wakeUp('hmm? ask me!')) { goToStandingSpot(); if (!requestActive) sayInBubble('hmm? ask me!'); }
+    return true;
+  },
+  listening(text) {
+    if (text === null) {
+      listenElement.classList.add('hidden');
+    } else {
+      element('listen-text').textContent = text || 'Listening… ask me anything';
+      listenElement.classList.remove('hidden');
+    }
+    setTimeout(reportClickableAreas, 50);
+    return true;
+  },
+  thinking(isThinking) {
+    if (isThinking && !requestActive) sayInBubble('hmm... thinking...');
+    return true;
+  },
+  answer(text) {
+    awakeElapsedSeconds = 0;
+    const words = text.split(/\s+/).length;
+    const shown = activeCharacter.meowsOnly ? 'MEOW! (' + text + ')' : text;
+    showSubtitle(activeCharacter.name, shown, Math.max(5, words * 0.42 + 2));
+    if (!requestActive) sayInBubble(activeCharacter.meowsOnly ? 'meow meow!' : (text.length > 42 ? text.slice(0, 40) + '…' : text));
+    speakingUntilSeconds = clockSeconds + Math.max(2, words * 0.36);
+    return true;
+  },
+  endAsk(delaySeconds) {
+    setTimeout(() => {
+      askActive = false;
+      standMode = !!requestActive;
+      if (!requestActive) buddy.sleep(true);
+    }, (delaySeconds || 0) * 1000);
+    return true;
   },
   state() { return state; },
 };
@@ -448,28 +629,36 @@ function updateBubblePosition() {
 
 function animateSprite(deltaSeconds) {
   const facingSign = lastDirectionX >= 0 ? -1 : 1; // artwork faces left; flip when running right
-  let bounce = 0, tilt = 0, squash = 1;
-  let legSwing = 0;
+  let hop = 0, lean = 0, stretch = 1;
   if (state === 'running') {
-    const swing = Math.abs(Math.sin(runPhase));
-    bounce = swing * 0.16;
-    tilt = Math.sin(runPhase) * 0.05 + 0.12; // leans into the run (flip handles direction)
-    squash = 1 + (swing - 0.5) * 0.06;
-    legSwing = Math.sin(runPhase) * 0.75;
+    // a bouncy run: up on the stride, squashed on landing, leaning into the run
+    const stride = Math.sin(runPhase * 0.5);
+    hop = Math.abs(stride) * 0.22;
+    stretch = 1 + (Math.abs(stride) - 0.35) * 0.12;
+    lean = 0.1 + Math.sin(runPhase) * 0.03;
   } else if (state === 'waving') {
-    bounce = Math.abs(Math.sin(clockSeconds * 9)) * 0.3;
-    tilt = Math.sin(clockSeconds * 14) * 0.15;
+    // excited little jumps on the spot
+    const jump = Math.abs(Math.sin(clockSeconds * 8));
+    hop = jump * 0.28;
+    stretch = 1 + (jump - 0.4) * 0.14;
+    lean = Math.sin(clockSeconds * 8) * 0.06;
   } else if (state === 'waking') {
-    bounce = Math.abs(Math.sin(clockSeconds * 10)) * 0.25;
-    tilt = Math.sin(clockSeconds * 12) * 0.2;
+    const pop = Math.min(stateElapsedSeconds / 0.5, 1);
+    stretch = 0.6 + 0.4 * pop + Math.sin(pop * Math.PI) * 0.15;
+    lean = Math.sin(clockSeconds * 10) * 0.08;
+  } else {
+    // standing by the card: breathing and a slow sway
+    stretch = 1 + Math.sin(clockSeconds * 2.4) * 0.025;
+    lean = Math.sin(clockSeconds * 1.3) * 0.03;
   }
-  spriteMesh.position.y = 0.2 + bounce;
-  spriteMesh.rotation.z = tilt;
-  spriteMesh.scale.set(facingSign, squash, 1);
-  if (spriteLegs.length === 2) {
-    spriteLegs[0].rotation.z = legSwing;
-    spriteLegs[1].rotation.z = -legSwing;
-  }
+  if (clockSeconds < speakingUntilSeconds) stretch += Math.abs(Math.sin(clockSeconds * 18)) * 0.03; // talking
+  spriteMesh.position.y = 0.2;
+  spriteMesh.scale.set(facingSign, 1, 1);
+  spriteBody.position.y = -0.95 + hop;      // feet stay at the bottom of the 1.9-unit picture
+  spriteBody.rotation.z = lean;
+  spriteBody.scale.set(1 / Math.sqrt(stretch), stretch, 1);
+  spriteShadow.scale.x = spriteShadow.userData.baseWidth * (1 - hop * 0.9);
+  spriteShadow.material.opacity = 0.18 * (1 - hop * 1.5);
 }
 
 const clock = new THREE.Clock();
@@ -496,9 +685,9 @@ function frame() {
     bodyGroup.rotation.set(0, 0, 0);
     facingGroup.rotation.y = Math.sin(clockSeconds * 8) * 0.3;
     updateEyes(clockSeconds, 0.1 + 0.9 * eased);
-    if (stateElapsedSeconds > 0.4) showBubble(pendingBubbleText);
+    if (stateElapsedSeconds > 0.4 && !requestActive) showBubble(pendingBubbleText);
     if (progress >= 1 && stateElapsedSeconds > 1.8) {
-      currentCornerIndex = 1;
+      currentCornerIndex = standMode ? standCornerIndex : 1;
       setState('running');
     }
   } else if (state === 'running') {
@@ -543,8 +732,25 @@ function frame() {
     }
     updateEyes(clockSeconds, 1);
     if (stateElapsedSeconds > (activeCharacter.throwsGadget ? 1.1 : 0.9)) {
-      currentCornerIndex = (currentCornerIndex + 1) % cornerSequence.length;
+      if (standMode && currentCornerIndex === standCornerIndex) {
+        setState('standing');
+      } else {
+        currentCornerIndex = nextCornerAfter(currentCornerIndex);
+        setState('running');
+      }
+    }
+  } else if (state === 'standing') {
+    // by the card: face you, breathe, and wave (or throw) every few seconds
+    facingGroup.rotation.y += (0 - facingGroup.rotation.y) * Math.min(1, deltaSeconds * 10);
+    bodyGroup.rotation.set(0, 0, 0);
+    bodyGroup.position.y = Math.abs(Math.sin(clockSeconds * 3)) * 0.03;
+    animateLimbsIdle(clockSeconds);
+    updateEyes(clockSeconds, 1);
+    if (!standMode) {
+      currentCornerIndex = nextCornerAfter(currentCornerIndex);
       setState('running');
+    } else if (stateElapsedSeconds > 5) {
+      setState('waving');
     }
   } else if (state === 'sleeping') {
     // shrink down, eyes close, then hide

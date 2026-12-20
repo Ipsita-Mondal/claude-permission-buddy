@@ -18,10 +18,77 @@
     background: #fff; border-right: 3px solid #1a1a2e; border-bottom: 3px solid #1a1a2e;
     transform: translateX(-50%) rotate(45deg);
   }
+  .hidden { opacity: 0 !important; pointer-events: none !important; transform: translateY(10px); }
+
+  /* subtitle bar: who is talking and what they said */
+  #subtitle {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    max-width: min(60vw, 820px); padding: 10px 22px 12px; border-radius: 16px;
+    background: rgba(18, 18, 32, .88); color: #fff; text-align: center;
+    font: 600 20px/1.35 -apple-system, "Helvetica Neue", sans-serif;
+    box-shadow: 0 8px 24px rgba(0,0,0,.3); transition: opacity .25s, transform .25s; z-index: 12;
+  }
+  #subtitle-name { font: 800 12px -apple-system, sans-serif; letter-spacing: .12em; margin-bottom: 3px; color: #ffd23f; }
+
+  /* Allow / Deny card */
+  #card {
+    position: fixed; right: 240px; bottom: 120px; width: 360px; box-sizing: border-box;
+    background: #fff; color: #1a1a2e; border: 3px solid #1a1a2e; border-radius: 20px;
+    box-shadow: 0 7px 0 rgba(0,0,0,.25), 0 16px 40px rgba(0,0,0,.25); padding: 14px 16px 12px;
+    font: 500 14px/1.35 -apple-system, "Helvetica Neue", sans-serif;
+    transition: opacity .25s, transform .25s; z-index: 11;
+  }
+  .card-says { font-weight: 800; font-size: 15px; margin-bottom: 10px; }
+  #card-name { color: #e0402b; letter-spacing: .06em; margin-right: 4px; }
+  .card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #555; }
+  .card-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff9f1c; box-shadow: 0 0 0 3px rgba(255,159,28,.25); }
+  .card-tool { margin-left: auto; background: #1a1a2e; color: #fff; border-radius: 999px; padding: 2px 9px; font-weight: 700; }
+  .card-title { font-weight: 800; font-size: 16px; margin: 6px 0 8px; }
+  .card-detail {
+    margin: 0 0 12px; padding: 8px 10px; max-height: 92px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
+    background: #f3f1ea; border: 2px solid #1a1a2e; border-radius: 10px; font: 12.5px/1.4 ui-monospace, Menlo, monospace;
+  }
+  .card-buttons { display: flex; gap: 10px; }
+  .card-buttons button {
+    flex: 1; padding: 10px 0; border-radius: 12px; border: 3px solid #1a1a2e; cursor: pointer;
+    font: 800 16px -apple-system, sans-serif; box-shadow: 0 4px 0 #1a1a2e; transition: transform .08s, box-shadow .08s;
+  }
+  .card-buttons button:active { transform: translateY(3px); box-shadow: 0 1px 0 #1a1a2e; }
+  #card-allow { background: #3ccf7a; color: #0d2b18; }
+  #card-allow:hover { background: #4fe08c; }
+  #card-deny { background: #fff; color: #c8282e; }
+  #card-deny:hover { background: #ffecec; }
+  .card-foot { margin-top: 10px; font-size: 11.5px; color: #777; text-align: center; }
+  #card-terminal { color: #555; text-decoration: underline; cursor: pointer; }
+
+  /* push-to-talk listening pill */
+  #listen {
+    position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; max-width: min(60vw, 760px);
+    background: #fff; color: #1a1a2e; border: 3px solid #1a1a2e; border-radius: 999px; padding: 8px 8px 8px 16px;
+    box-shadow: 0 6px 0 rgba(0,0,0,.25); font: 600 16px -apple-system, sans-serif;
+    transition: opacity .2s, transform .2s; z-index: 13;
+  }
+  #listen .rec { width: 12px; height: 12px; border-radius: 50%; background: #ff3b47; flex: none; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(.6); opacity: .5; } }
+  #listen-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 160px; }
+  #listen button { border: 2px solid #1a1a2e; border-radius: 999px; padding: 6px 14px; font: 800 14px -apple-system, sans-serif; cursor: pointer; }
+  #listen-ask { background: #ffd23f; }
+  #listen-cancel { background: #fff; }
 </style>
 </head>
 <body>
 <div id="bubble"></div>
+<div id="card" class="hidden">
+  <div class="card-says"><span id="card-name"></span><span id="card-line"></span></div>
+  <div class="card-head"><span class="card-dot"></span><span id="card-project"></span><span class="card-tool" id="card-tool"></span></div>
+  <div class="card-title" id="card-title"></div>
+  <pre class="card-detail" id="card-detail"></pre>
+  <div class="card-buttons"><button id="card-allow">✓ Allow</button><button id="card-deny">✕ Deny</button></div>
+  <div class="card-foot"><span id="card-terminal">answer in the terminal instead</span> · <span id="card-timer"></span></div>
+</div>
+<div id="listen" class="hidden"><span class="rec"></span><span id="listen-text"></span><button id="listen-ask">Ask</button><button id="listen-cancel">✕</button></div>
+<div id="subtitle" class="hidden"><div id="subtitle-name"></div><div id="subtitle-text"></div></div>
 <script src="sprite.js" onerror="void 0"></script>
 <script src="character.js" onerror="void 0"></script>
 <script src="dist/buddy.js"></script>

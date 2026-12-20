@@ -29,24 +29,37 @@ Try it:
 
 Requirements: macOS 13+, Xcode command line tools (`swiftc`), Node.js, Python 3.
 
+## What it does
+
+- **Allow / Deny card.** When Claude Code asks for permission, the buddy runs to the bottom-right corner and stands next to a card showing the project, the tool and the exact command or file, with **Allow** and **Deny** buttons that answer Claude Code directly (a `PermissionRequest` hook, `hook/permission-request.py`). Clicking never steals focus from your terminal. Nobody clicks within 90 seconds (`"card_wait_seconds"` in `config.json`), or you click *answer in the terminal instead*, and the question goes back to the normal terminal prompt. Set `"card": false` in `config.json` to turn the card off.
+- **Subtitles.** A caption bar at the bottom of the screen shows who is talking and what they said.
+- **Pick your buddy.** The face in the menu bar opens a picker window: hear each buddy's voice and choose one. It switches at once, no restart.
+- **Push-to-talk.** Press **Control-Shift-A** (or *Ask buddy* in the menu bar), ask a question out loud, and your buddy answers in character, in its own voice. Speech is recognised on your Mac by macOS (English, India); the answer comes from your own Claude Code login (`claude -p` with Haiku, no tools, no hooks, nothing saved). The first time, macOS asks to allow the microphone and speech recognition for PermissionBuddy.
+
 ## How it works
 
 ```
-Claude Code Notification hook ──► hook/permission-nag.sh
+Claude Code PermissionRequest hook ──► hook/permission-request.py ──► requests/<id>.json
+Claude Code Notification hook ──────► hook/permission-nag.sh          (waits for answers/<id>.json)
                                      │  macOS notification
                                      │  trigger.sh ──► trigger.json
                                      ▼
-                           PermissionBuddy (Swift overlay + WKWebView + three.js)
-                                     │  wakes the character, runs corner to corner
+                           PermissionBuddy.app (Swift overlay + WKWebView + three.js, menu bar icon)
+                                     │  wakes the character, shows the card, writes your click
                                      ▼
                                  speak.py ──► voice
+
+Control-Shift-A ──► macOS speech recognition ──► ask.py (claude -p) ──► speak.py --say ──► Kokoro voice server
 ```
 
 | Piece | File |
 |---|---|
-| Overlay window, watches the trigger file, follows your mouse to the right display | `BuddyApp.swift` |
-| 3D scene, animation, speech bubble | `web/main.js` |
+| Overlay window, menu bar, picker window, push-to-talk; watches the trigger file and follows your mouse to the right display | `BuddyApp.swift` (bundled as `PermissionBuddy.app` with `app/Info.plist`) |
+| 3D scene, animation, speech bubble, card, subtitles | `web/main.js`, `web/index.html` |
+| Picker window | `web/picker.html` |
+| Shows the Allow/Deny card and answers Claude Code | `hook/permission-request.py` |
 | Hook that fires on permission prompts, re-nags, clears | `hook/permission-nag.sh` |
+| Answers spoken questions in character | `ask.py` |
 | Picks the voice engine and plays the line | `speak.py` |
 | Local multi-voice text-to-speech server | `chatterbox_server.py` |
 
@@ -161,7 +174,7 @@ Then follow Clicky's own README for the Cloudflare Worker and Xcode setup. Repla
 
 ```bash
 pkill -x PermissionBuddy
-rm -rf ~/.claude/permission-buddy ~/.claude/hooks/permission-nag.sh
+rm -rf ~/.claude/permission-buddy ~/.claude/hooks/permission-nag.sh ~/.claude/hooks/permission-request.py
 cp ~/.claude/settings.json.bak-permission-buddy ~/.claude/settings.json   # restores your old hooks
 ```
 
@@ -169,6 +182,9 @@ cp ~/.claude/settings.json.bak-permission-buddy ~/.claude/settings.json   # rest
 
 - macOS only. The overlay is tested on a single display plus one external display.
 - Hooks cover Claude Code permission prompts and idle prompts; other apps' permission dialogs aren't detected.
+- While the card waits for a click, answering in the terminal may not be possible on every Claude Code version; use *answer in the terminal instead* on the card, or wait for it to hand back.
+- The buddy app starts at its first alert (or run `open ~/.claude/permission-buddy/PermissionBuddy.app`), so the menu bar icon and Control-Shift-A work once it's running.
+- The first spoken answer takes ~20 seconds while the Kokoro model loads; later ones take a few seconds.
 - Chatterbox is slow on modest hardware (see above), so only fixed alert lines are spoken through it.
 
 ## License
