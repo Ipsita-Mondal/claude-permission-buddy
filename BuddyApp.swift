@@ -83,8 +83,15 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
     }
 
     private func loadOverlayPage() {
-        webView.loadFileURL(webDirectory.appendingPathComponent("index.html"), allowingReadAccessTo: webDirectory)
         watchedPageFilesStamp = pageFilesStamp()
+        // Drop cached copies first: a reload could otherwise keep the old character.js / script.js.
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache],
+            modifiedSince: .distantPast) { [weak self] in
+            guard let self = self else { return }
+            self.webView.loadFileURL(self.webDirectory.appendingPathComponent("index.html"),
+                                     allowingReadAccessTo: self.webDirectory)
+        }
     }
 
     // set_character.sh, the picker and a new sprite.js all take effect without a restart.
@@ -256,7 +263,18 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", supportDirectory.appendingPathComponent("speak.py").path] + arguments
-        try? process.run()
+        // errors go to speak.log, so a silent voice can be explained
+        let logURL = supportDirectory.appendingPathComponent("speak.log")
+        if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
+        if let log = try? FileHandle(forWritingTo: logURL) {
+            log.seekToEndOfFile()
+            log.write(Data("\(Date()) speak.py \(arguments.joined(separator: " "))\n".utf8))
+            process.standardError = log
+            process.standardOutput = FileHandle.nullDevice
+        }
+        do { try process.run() } catch {
+            try? FileHandle(forWritingTo: logURL).write(Data("could not start speak.py: \(error)\n".utf8))
+        }
     }
 
     private func readConfig() -> [String: Any] {

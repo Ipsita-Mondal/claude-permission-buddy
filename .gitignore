@@ -12,3 +12,4 @@ __pycache__/
 *.wav
 *.mp3
 !web/previews/
+speak.log
