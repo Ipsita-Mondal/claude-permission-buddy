@@ -327,9 +327,11 @@ function showSubtitle(name, text, seconds) {
 
 let cardCountdownTimer = 0;
 function fillCard(request) {
-  element('card-name').textContent = activeCharacter.name + ': ';
-  element('card-line').textContent = activeCharacter.bubble;
-  element('card-project').textContent = request.project + ' needs your OK';
+  // where it comes from: the app Claude Code runs in, the folder and the git branch
+  element('card-app').textContent = 'Claude Code in ' + (request.app || 'your terminal');
+  element('card-branch').textContent = request.branch ? '⎇ ' + request.branch : '';
+  element('card-folder').textContent = request.folder || request.project || '';
+  element('card-folder').title = request.folder || '';
   element('card-tool').textContent = request.tool;
   element('card-title').textContent = request.title;
   element('card-detail').textContent = request.detail || '';

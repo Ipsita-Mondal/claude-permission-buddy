@@ -32,34 +32,47 @@
 
   /* Allow / Deny card */
   #card {
-    position: fixed; right: 240px; bottom: 120px; width: 360px; box-sizing: border-box;
-    background: #fff; color: #1a1a2e; border: 3px solid #1a1a2e; border-radius: 20px;
-    box-shadow: 0 7px 0 rgba(0,0,0,.25), 0 16px 40px rgba(0,0,0,.25); padding: 14px 16px 12px;
-    font: 500 14px/1.35 -apple-system, "Helvetica Neue", sans-serif;
+    position: fixed; right: 240px; bottom: 120px; width: 420px; box-sizing: border-box;
+    background: #fff; color: #1a1a2e; border: 3px solid #1a1a2e; border-radius: 22px;
+    box-shadow: 0 7px 0 rgba(0,0,0,.25), 0 18px 44px rgba(0,0,0,.3); padding: 16px 18px 14px;
+    font: 500 15px/1.4 -apple-system, "Helvetica Neue", sans-serif;
     transition: opacity .25s, transform .25s; z-index: 11;
   }
-  .card-says { font-weight: 800; font-size: 15px; margin-bottom: 10px; }
-  #card-name { color: #e0402b; letter-spacing: .06em; margin-right: 4px; }
-  .card-head { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #555; }
-  .card-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff9f1c; box-shadow: 0 0 0 3px rgba(255,159,28,.25); }
-  .card-tool { margin-left: auto; background: #1a1a2e; color: #fff; border-radius: 999px; padding: 2px 9px; font-weight: 700; }
-  .card-title { font-weight: 800; font-size: 16px; margin: 6px 0 8px; }
-  .card-detail {
-    margin: 0 0 12px; padding: 8px 10px; max-height: 92px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
-    background: #f3f1ea; border: 2px solid #1a1a2e; border-radius: 10px; font: 12.5px/1.4 ui-monospace, Menlo, monospace;
+  .card-top { display: flex; align-items: center; gap: 9px; }
+  .card-dot { width: 11px; height: 11px; border-radius: 50%; background: #ff9f1c; box-shadow: 0 0 0 4px rgba(255,159,28,.25); animation: pulse 1.2s infinite; flex: none; }
+  .card-heading { font-weight: 900; font-size: 18px; }
+  .card-tool { margin-left: auto; background: #1a1a2e; color: #fff; border-radius: 999px; padding: 3px 10px; font-weight: 800; font-size: 12px; }
+  .card-from {
+    display: flex; align-items: center; gap: 10px; margin: 12px 0 10px; padding: 9px 10px;
+    background: #eef4ff; border: 2px solid #1a1a2e; border-radius: 12px;
   }
-  .card-buttons { display: flex; gap: 10px; }
+  .from-text { flex: 1; min-width: 0; }
+  .from-label { font: 800 10.5px -apple-system, sans-serif; letter-spacing: .12em; color: #5a6b8c; }
+  #card-app { font-weight: 900; font-size: 15px; }
+  #card-folder { display: block; font: 12.5px/1.35 ui-monospace, Menlo, monospace; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #card-branch { font: 700 11.5px ui-monospace, Menlo, monospace; color: #6a3fb5; }
+  #card-show {
+    flex: none; border: 2px solid #1a1a2e; border-radius: 10px; background: #fff; padding: 6px 12px; cursor: pointer;
+    font: 800 13px -apple-system, sans-serif; box-shadow: 0 3px 0 #1a1a2e;
+  }
+  #card-show:active { transform: translateY(2px); box-shadow: 0 1px 0 #1a1a2e; }
+  .card-title { font-weight: 800; font-size: 17px; margin: 0 0 8px; }
+  .card-detail {
+    margin: 0 0 14px; padding: 9px 11px; max-height: 110px; overflow: hidden; white-space: pre-wrap; word-break: break-all;
+    background: #f3f1ea; border: 2px solid #1a1a2e; border-radius: 10px; font: 13.5px/1.45 ui-monospace, Menlo, monospace;
+  }
+  .card-buttons { display: flex; gap: 12px; }
   .card-buttons button {
-    flex: 1; padding: 10px 0; border-radius: 12px; border: 3px solid #1a1a2e; cursor: pointer;
-    font: 800 16px -apple-system, sans-serif; box-shadow: 0 4px 0 #1a1a2e; transition: transform .08s, box-shadow .08s;
+    flex: 1; padding: 12px 0; border-radius: 14px; border: 3px solid #1a1a2e; cursor: pointer;
+    font: 900 18px -apple-system, sans-serif; box-shadow: 0 4px 0 #1a1a2e; transition: transform .08s, box-shadow .08s;
   }
   .card-buttons button:active { transform: translateY(3px); box-shadow: 0 1px 0 #1a1a2e; }
   #card-allow { background: #3ccf7a; color: #0d2b18; }
   #card-allow:hover { background: #4fe08c; }
   #card-deny { background: #fff; color: #c8282e; }
   #card-deny:hover { background: #ffecec; }
-  .card-foot { margin-top: 10px; font-size: 11.5px; color: #777; text-align: center; }
-  #card-terminal { color: #555; text-decoration: underline; cursor: pointer; }
+  .card-foot { margin-top: 11px; font-size: 12px; color: #777; text-align: center; }
+  #card-terminal { color: #444; text-decoration: underline; cursor: pointer; }
 
   /* push-to-talk listening pill */
   #listen {
@@ -80,8 +93,14 @@
 <body>
 <div id="bubble"></div>
 <div id="card" class="hidden">
-  <div class="card-says"><span id="card-name"></span><span id="card-line"></span></div>
-  <div class="card-head"><span class="card-dot"></span><span id="card-project"></span><span class="card-tool" id="card-tool"></span></div>
+  <div class="card-top"><span class="card-dot"></span><span class="card-heading">Claude Code needs your OK</span><span class="card-tool" id="card-tool"></span></div>
+  <div class="card-from">
+    <div class="from-text">
+      <div class="from-label">FROM</div>
+      <div><span id="card-app"></span> <span id="card-branch"></span></div>
+      <span id="card-folder"></span>
+    </div>
+  </div>
   <div class="card-title" id="card-title"></div>
   <pre class="card-detail" id="card-detail"></pre>
   <div class="card-buttons"><button id="card-allow">✓ Allow</button><button id="card-deny">✕ Deny</button></div>
