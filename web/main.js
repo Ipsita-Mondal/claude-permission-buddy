@@ -25,13 +25,15 @@ for (const [characterName, character] of Object.entries(CHARACTERS)) {
     (window.BUDDY_DEFAULTS || {})[characterName],
     (window.BUDDY_SCRIPTS || {})[characterName]);
 }
+const BUDDY_OPTIONS = window.BUDDY_OPTIONS || {};
+const SIZE_FACTOR = { small: 0.7, medium: 1, large: 1.35 }[BUDDY_OPTIONS.size] || 1;
 const activeCharacter = CHARACTERS[window.BUDDY_CHARACTER] || CHARACTERS.naughty_kid;
 
 let viewportWidth = window.innerWidth;
 let viewportHeight = window.innerHeight;
 let spriteMode = false;
 function computeCharacterScale() {
-  return spriteMode ? Math.min(118, viewportHeight / 7.5) : Math.min(150, viewportHeight / 6);
+  return SIZE_FACTOR * (spriteMode ? Math.min(66, viewportHeight / 13) : Math.min(150, viewportHeight / 6));
 }
 let CHARACTER_SCALE_PIXELS = computeCharacterScale();
 let RUN_SPEED_PIXELS_PER_SECOND = 650;
@@ -301,9 +303,11 @@ function layoutPanels() {
   // the card sits just left of the buddy's standing spot, above the subtitle bar
   cardElement.style.right = Math.round(SCREEN_MARGIN + CHARACTER_SCALE_PIXELS * 0.75 + 12) + 'px';
   // in picture mode the buddy runs along the bottom edge, so everything sits above him
-  subtitleElement.style.bottom = '16px';
-  listenElement.style.bottom = '112px';
-  cardElement.style.bottom = spriteMode ? '200px' : '120px';
+  // in picture mode he runs along the bottom edge, so the subtitle sits just above his head
+  const subtitleBottom = spriteMode ? Math.round(SCREEN_MARGIN * 1.1 + CHARACTER_SCALE_PIXELS * 1.3 + 14) : 16;
+  subtitleElement.style.bottom = subtitleBottom + 'px';
+  listenElement.style.bottom = (subtitleBottom + 92) + 'px';
+  cardElement.style.bottom = (spriteMode ? subtitleBottom + 84 : 120) + 'px';
 }
 
 function sayInBubble(text) {
