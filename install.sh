@@ -19,7 +19,7 @@ codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 rm -f "$TARGET/PermissionBuddy"   # the old bare binary
 pkill -x PermissionBuddy 2>/dev/null || true
 
-cp "$HERE/web/index.html" "$HERE/web/picker.html" "$TARGET/web/"
+cp "$HERE/web/index.html" "$HERE/web/picker.html" "$HERE/web/defaults.js" "$TARGET/web/"
 mkdir -p "$TARGET/web/previews" && cp "$HERE/web/previews/"*.png "$TARGET/web/previews/"
 cp "$HERE/web/dist/buddy.js" "$TARGET/web/dist/"
 [ -f "$HERE/web/sprite.js" ] && cp "$HERE/web/sprite.js" "$TARGET/web/"

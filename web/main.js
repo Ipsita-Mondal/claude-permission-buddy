@@ -12,40 +12,19 @@ import kidModelUrl from './models/naughty_kid.glb';
 import gadgetCatModelUrl from './models/gadget_cat.glb';
 import silentCatModelUrl from './models/silent_cat.glb';
 
+// Lines come from defaults.js, with your edits from the dashboard (script.js) on top.
 const CHARACTERS = {
-  naughty_kid: {
-    model: kidModelUrl,
-    name: 'CHOTU',
-    bubble: 'oyeee! approve it or buy me snacks!',
-    reminder: 'still waiting?? double snacks now!',
-    says: 'Oyeee! Approve it... or you have to buy me snacks! Hehehe!',
-    saysAgain: 'Oyeee! Still waiting? Approve it now... or it\'s double snacks! Hee hee hee!',
-    allowed: 'yayyy! snacks later, okay?',
-    denied: 'hmph! no snacks then...',
-  },
-  gadget_cat: {
-    model: gadgetCatModelUrl,
-    name: 'TINKU',
-    bubble: 'hey buddy! approve... or I throw a gadget!',
-    reminder: 'still no?? here comes the gadget!',
-    says: 'Hey buddy! I will throw a gadget... if you won\'t approve!',
-    saysAgain: 'Still not approved? Okay... here comes the gadget!',
-    allowed: 'gadget saved for later!',
-    denied: 'okay okay, gadget away...',
-    throwsGadget: true,
-  },
-  silent_cat: {
-    model: silentCatModelUrl,
-    name: 'MISHMISH',
-    bubble: 'MEOW?!! (approve!!)',
-    reminder: '*gulp* ...meow? (approve!!)',
-    says: 'Meow? ...ahh! *gulp* ...meowww! (please approve!)',
-    saysAgain: '*gulp* ...meow? (still waiting!)',
-    allowed: 'purrrr!',
-    denied: '*sad meow*',
-    meowsOnly: true,
-  },
+  naughty_kid: { model: kidModelUrl },
+  gadget_cat: { model: gadgetCatModelUrl, throwsGadget: true },
+  silent_cat: { model: silentCatModelUrl, meowsOnly: true },
 };
+for (const [characterName, character] of Object.entries(CHARACTERS)) {
+  Object.assign(character,
+    { name: 'BUDDY', bubble: 'approve please!', says: 'Approve please!', reminder: 'still waiting!',
+      saysAgain: 'Still waiting!', allowed: 'yay!', denied: 'okay...' },
+    (window.BUDDY_DEFAULTS || {})[characterName],
+    (window.BUDDY_SCRIPTS || {})[characterName]);
+}
 const activeCharacter = CHARACTERS[window.BUDDY_CHARACTER] || CHARACTERS.naughty_kid;
 
 let viewportWidth = window.innerWidth;

@@ -2,6 +2,7 @@ node_modules/
 web/dist/
 web/sprite.js
 web/animations.js
+web/script.js
 web/anim/
 assets/
 previews/
