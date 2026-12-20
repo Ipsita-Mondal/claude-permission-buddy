@@ -332,6 +332,8 @@ function fillCard(request) {
   element('card-branch').textContent = request.branch ? '⎇ ' + request.branch : '';
   element('card-folder').textContent = request.folder || request.project || '';
   element('card-folder').title = request.folder || '';
+  element('card-show').style.display = request.appPath ? '' : 'none';
+  element('card-terminal').textContent = 'answer in ' + (request.app || 'the terminal') + ' instead';
   element('card-tool').textContent = request.tool;
   element('card-title').textContent = request.title;
   element('card-detail').textContent = request.detail || '';
@@ -352,7 +354,11 @@ function answerCard(decision) {
 }
 element('card-allow').addEventListener('click', () => answerCard('allow'));
 element('card-deny').addEventListener('click', () => answerCard('deny'));
-element('card-terminal').addEventListener('click', () => answerCard('terminal'));
+function showRequestingApp() {
+  if (requestActive && requestActive.appPath) postToApp({ type: 'focusApp', path: requestActive.appPath });
+}
+element('card-show').addEventListener('click', showRequestingApp);
+element('card-terminal').addEventListener('click', () => { showRequestingApp(); answerCard('terminal'); });
 element('listen-ask').addEventListener('click', () => postToApp({ type: 'ask' }));
 element('listen-cancel').addEventListener('click', () => postToApp({ type: 'cancelAsk' }));
 
