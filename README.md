@@ -33,7 +33,7 @@ Requirements: macOS 13+, Xcode command line tools (`swiftc`), Node.js, Python 3.
 
 - **Allow / Deny card.** When Claude Code asks for permission, the buddy runs to the bottom-right corner and stands next to a card showing where it comes from (the app Claude Code runs in, the folder and the git branch, with a **Show** button that brings that window to the front), the tool and the exact command or file, with **Allow** and **Deny** buttons that answer Claude Code directly (a `PermissionRequest` hook, `hook/permission-request.py`). Clicking never steals focus from your terminal. Nobody clicks within 90 seconds (`"card_wait_seconds"` in `config.json`), or you click *answer in the terminal instead*, and the question goes back to the normal terminal prompt. Set `"card": false` in `config.json` to turn the card off. Sessions that were already open when you installed need a restart to pick up the card's hook.
 - **Subtitles.** A caption bar at the bottom of the screen shows who is talking and what they said.
-- **Pick your buddy.** The face in the menu bar opens a picker window: hear each buddy's voice and choose one. It switches at once, no restart.
+- **Buddy dashboard.** The face in the menu bar opens a dashboard: pick your buddy and write its script (the speech bubble, what it says out loud, the nag, and the reactions to Allow and Deny), hear each line in its voice, and set the size, the card and how long it waits. Changes show at once, no restart. Your scripts are saved in `~/.claude/permission-buddy/config.json`, not in the repo.
 - **Push-to-talk.** Press **Control-Shift-A** (or *Ask buddy* in the menu bar), ask a question out loud, and your buddy answers in character, in its own voice. Speech is recognised on your Mac by macOS (English, India); the answer comes from your own Claude Code login (`claude -p` with Haiku, no tools, no hooks, nothing saved). The first time, macOS asks to allow the microphone and speech recognition for PermissionBuddy.
 
 ## How it works
@@ -92,7 +92,7 @@ blender --background --factory-startup --python blender/naughty_kid.py -- \
 
 ### Use your own character picture (optional, personal use)
 
-If `web/sprite.js` exists, the buddy shows that picture instead of the robot, running along the bottom of the screen with swinging legs. Create it from any PNG you have the right to use:
+If `web/sprite.js` exists, the buddy shows that picture instead of its 3D model, hopping along the bottom of the screen. `window.BUDDY_SPRITE` applies to every buddy; `window.BUDDY_SPRITES = {"gadget_cat": "data:..."}` gives a picture to one buddy only. Create it from any PNG you have the right to use:
 
 ```bash
 python3 - <<'PY'
@@ -104,6 +104,17 @@ PY
 ```
 
 A white background is removed automatically. This repo deliberately does **not** include any copyrighted character artwork. If you use a picture of a copyrighted character, keep it on your own machine.
+
+### Animate your own clips (optional, personal use)
+
+A short video of a character on a white background (a screen recording of a GIF works) can become a looping animation: `run` plays while the buddy runs, `ask` while it pops up, waves and waits by the card.
+
+```bash
+~/.claude/permission-buddy/kokoro-venv/bin/python tools/make_animation.py clip.mov naughty_kid ask --facing front
+~/.claude/permission-buddy/kokoro-venv/bin/python tools/make_animation.py run.mov gadget_cat run --facing right
+```
+
+The tool finds the loop, crops around the character and writes a sprite sheet plus `animations.js` to `~/.claude/permission-buddy/web/`, outside the repo. The same rule applies: only use clips you have the right to use, and keep copyrighted characters on your own machine.
 
 ## Voices
 
@@ -177,6 +188,11 @@ pkill -x PermissionBuddy
 rm -rf ~/.claude/permission-buddy ~/.claude/hooks/permission-nag.sh ~/.claude/hooks/permission-request.py
 cp ~/.claude/settings.json.bak-permission-buddy ~/.claude/settings.json   # restores your old hooks
 ```
+
+## Troubleshooting
+
+- **No sound from Hear or an alert:** run `~/.claude/permission-buddy/trigger.sh preview "naughty_kid permission"`, then look at `~/.claude/permission-buddy/speak.log`, which records every line the app speaks, every dashboard click and any voice error.
+- **The card never shows:** restart Claude Code sessions that were open when you installed.
 
 ## Known limitations
 
