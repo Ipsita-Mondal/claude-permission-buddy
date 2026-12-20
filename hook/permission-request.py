@@ -48,6 +48,29 @@ def describe(tool_name, tool_input):
     return f"Use {tool_name}", json.dumps(tool_input, ensure_ascii=False)[:300]
 
 
+def find_host_app():
+    """The app Claude Code is running in (Terminal, iTerm, Cursor, VS Code...): walk up the
+    process tree to the first process inside a .app bundle."""
+    pid = os.getppid()
+    for _ in range(25):
+        try:
+            line = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True,
+                                  text=True, timeout=2).stdout.strip()
+        except Exception:
+            return None, None
+        if not line:
+            return None, None
+        parent, _, command = line.partition(" ")
+        if ".app/" in command:
+            app_path = command[: command.index(".app/") + 4]
+            name = os.path.basename(app_path)[:-4]
+            return {"iTerm": "iTerm", "Code": "VS Code"}.get(name, name), app_path
+        if not parent.strip().isdigit() or int(parent) <= 1:
+            return None, None
+        pid = int(parent)
+    return None, None
+
+
 def answer(decision):
     body = {"behavior": decision}
     if decision == "deny":
@@ -67,10 +90,14 @@ def main():
     request_id = uuid.uuid4().hex[:12]
     tool_name = request.get("tool_name", "a tool")
     title, detail = describe(tool_name, request.get("tool_input"))
+    folder = request.get("cwd", "")
+    app_name, app_path = find_host_app()
     card = {
         "id": request_id,
         "tool": tool_name,
-        "project": os.path.basename(request.get("cwd", "").rstrip("/")) or "Claude Code",
+        "project": os.path.basename(folder.rstrip("/")) or "Claude Code",
+        "app": app_name or "your terminal",
+        "appPath": app_path,
         "title": title,
         "detail": detail[:600],
         "waitSeconds": int(config.get("card_wait_seconds", 90)),
