@@ -5,6 +5,9 @@
     kokoro-venv/bin/python kokoro_characters.py --cached CHARACTER KIND   # buddy alert:
         prints the path of the cached WAV for KIND (permission|reminder), making it first
         if needed. speak.py uses this when config.json has "engine": "kokoro".
+    kokoro-venv/bin/python kokoro_characters.py --serve               # voice server on
+        127.0.0.1:8767 that keeps the model loaded: POST /say {"name", "text"} returns
+        {"path"} of a WAV of the character saying any English text (used for answers).
 
 No voice here is cloned from anyone: each character is a Kokoro voice (or a blend of
 two) shaped with pitch, speed and EQ, plus lines written for that personality.
@@ -129,7 +132,79 @@ def pipeline_for(name):
     return _pipelines[lang]
 
 
+SERVER_PORT = 8767
+# Mishmish never talks: any answer comes out as cat noises (the subtitle shows the words).
+CAT_NOISES = ["Meow?", "Mrrrp... meow!", "Meeeow!", "Mrrow? Meow meow!", "Purrr... meow.", "Hmm... meow!"]
+_english_pipeline = []
+
+
+def say_text(name, text):
+    """Any English text in a character's voice (Kokoro's English reader, so the Hindi voices
+    keep their desi accent). Returns the path of a fresh WAV."""
+    import random
+    import tempfile
+
+    import numpy
+    import soundfile
+    from kokoro import KPipeline
+
+    character = CHARACTERS.get(name, CHARACTERS["naughty_kid"])
+    if name == "silent_cat":
+        text = " ".join(random.sample(CAT_NOISES, 2))
+    if not _english_pipeline:
+        _english_pipeline.append(KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M"))
+    parts = [audio for _, _, audio in _english_pipeline[0](text, voice=character["voice"],
+                                                             speed=character["speed"])]
+    out_directory = Path(tempfile.gettempdir()) / "permission-buddy-say"
+    out_directory.mkdir(exist_ok=True)
+    for old in sorted(out_directory.glob("*.wav"))[:-10]:
+        old.unlink(missing_ok=True)          # keep only the last few answers
+    stamp = hashlib.sha1(f"{name}{text}{os.getpid()}{random.random()}".encode()).hexdigest()[:10]
+    raw_path = out_directory / f"{stamp}.raw.wav"
+    out_path = out_directory / f"{stamp}.wav"
+    soundfile.write(raw_path, numpy.concatenate(parts), SAMPLE_RATE)
+    shape(raw_path, out_path, character["semitones"], character["eq"])
+    raw_path.unlink()
+    return out_path
+
+
+def serve():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    lock = threading.Lock()                  # one synthesis at a time
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/health" else 404)
+            self.end_headers()
+
+        def do_POST(self):
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                with lock:
+                    path = say_text(body.get("name", "naughty_kid"), str(body.get("text", ""))[:600])
+                reply, status = {"path": str(path)}, 200
+            except Exception as error:      # keep serving; the caller falls back to `say`
+                reply, status = {"error": str(error)}, 500
+            data = json.dumps(reply).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    say_text("naughty_kid", "Ready.")       # load the model before taking requests
+    ThreadingHTTPServer(("127.0.0.1", SERVER_PORT), Handler).serve_forever()
+
+
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--serve":
+        serve()
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--cached":
         name, kind = sys.argv[2], sys.argv[3]
         if name not in CHARACTERS or kind not in CHARACTERS[name]["lines"]:

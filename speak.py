@@ -6,6 +6,8 @@ see kokoro_characters.py), the local Chatterbox server when config.json has "eng
 (voice chosen by "buddy_voice"), then ElevenLabs when ELEVENLABS_API_KEY (env or ~/.claude/permission-buddy/.env)
 and a voice_id in config.json are set; otherwise falls back to macOS `say`.
 usage: speak.py <permission|reminder> [message]
+       speak.py --say CHARACTER TEXT   # any text (push-to-talk answers), via the Kokoro voice server
+       speak.py --warm                 # start the Kokoro voice server so the next --say is quick
 """
 import hashlib
 import json
@@ -13,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 SUPPORT_DIRECTORY = os.path.expanduser("~/.claude/permission-buddy")
@@ -136,7 +139,64 @@ def generate_cached_line(voice_name, kind):
     os.replace(temporary_path, cached_line_path(voice_name, kind))
 
 
+KOKORO_SERVER_URL = "http://127.0.0.1:8767"
+
+
+def kokoro_server_is_up():
+    try:
+        with urllib.request.urlopen(KOKORO_SERVER_URL + "/health", timeout=1):
+            return True
+    except Exception:
+        return False
+
+
+def start_kokoro_server():
+    """Starts kokoro_characters.py --serve in the background unless it's already up."""
+    venv_python = os.path.join(SUPPORT_DIRECTORY, "kokoro-venv", "bin", "python")
+    script = os.path.join(SUPPORT_DIRECTORY, "kokoro_characters.py")
+    if kokoro_server_is_up() or not os.path.exists(venv_python):
+        return
+    lock_path = os.path.join(tempfile.gettempdir(), "permission-buddy-kokoro.lock")
+    try:   # one starter at a time (the model takes ~10s to load)
+        if time.time() - os.path.getmtime(lock_path) < 60:
+            return
+    except OSError:
+        pass
+    open(lock_path, "w").close()
+    subprocess.Popen([venv_python, "-I", script, "--serve"], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def say_any_text(character_name, text):
+    """Speaks TEXT as the character; falls back to macOS `say` if Kokoro isn't available."""
+    config = read_config()
+    if config.get("engine") == "kokoro":
+        start_kokoro_server()
+        deadline = time.time() + 45
+        while not kokoro_server_is_up() and time.time() < deadline:
+            time.sleep(0.5)
+        try:
+            request = urllib.request.Request(
+                KOKORO_SERVER_URL + "/say", headers={"Content-Type": "application/json"},
+                data=json.dumps({"name": character_name, "text": text}).encode())
+            with urllib.request.urlopen(request, timeout=60) as response:
+                path = json.load(response).get("path")
+            if path and os.path.exists(path):
+                subprocess.run(["afplay", path])
+                return
+        except Exception:
+            pass
+    subprocess.run(["say", "-v", config.get("fallback_say_voice", "Rishi"), "-r", "175", text])
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--say":
+        say_any_text(sys.argv[2], sys.argv[3])
+        return
+    if len(sys.argv) == 2 and sys.argv[1] == "--warm":
+        if read_config().get("engine") == "kokoro":
+            start_kokoro_server()
+        return
     if len(sys.argv) == 4 and sys.argv[1] == "--cache":
         generate_cached_line(sys.argv[2], sys.argv[3])
         return
