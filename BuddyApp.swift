@@ -139,6 +139,13 @@ final class BuddyAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHa
             if let requestId = body["id"] as? String, let decision = body["decision"] as? String {
                 writeAnswer(requestId: requestId, decision: decision)
             }
+        case "focusApp":
+            // brings the terminal / editor the request came from to the front
+            if let path = body["path"] as? String, path.hasSuffix(".app"),
+               FileManager.default.fileExists(atPath: path) {
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path),
+                                                   configuration: NSWorkspace.OpenConfiguration())
+            }
         case "ask": finishListening(send: true)
         case "cancelAsk": finishListening(send: false)
         case "pickerPreview":
