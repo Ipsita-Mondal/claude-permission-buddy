@@ -2,7 +2,7 @@
 """Original cartoon character voices made with Kokoro's built-in Hindi voices.
 
     kokoro-venv/bin/python kokoro_characters.py OUT_DIR [character ...]   # sample lines
-    kokoro-venv/bin/python kokoro_characters.py --cached CHARACTER KIND   # buddy alert:
+    kokoro-venv/bin/python kokoro_characters.py --cached CHARACTER KIND [TEXT]   # buddy alert:
         prints the path of the cached WAV for KIND (permission|reminder), making it first
         if needed. speak.py uses this when config.json has "engine": "kokoro".
     kokoro-venv/bin/python kokoro_characters.py --serve               # voice server on
@@ -92,12 +92,16 @@ def shape(raw_path, out_path, semitones, eq):
                     str(out_path)], check=True)
 
 
-def synthesize(pipeline, name, kind, out_path):
+def has_devanagari(text):
+    return any("\u0900" <= letter <= "\u097f" for letter in text)
+
+
+def synthesize(pipeline, name, kind, out_path, text=None):
     import numpy
     import soundfile
 
     character = CHARACTERS[name]
-    parts = [audio for _, _, audio in pipeline(character["lines"][kind], voice=character["voice"],
+    parts = [audio for _, _, audio in pipeline(text or character["lines"][kind], voice=character["voice"],
                                                 speed=character["speed"])]
     raw_path = Path(str(out_path) + ".raw.wav")
     soundfile.write(raw_path, numpy.concatenate(parts), SAMPLE_RATE)
@@ -107,13 +111,13 @@ def synthesize(pipeline, name, kind, out_path):
     os.replace(temporary_path, out_path)
 
 
-def cached_path(name, kind):
+def cached_path(name, kind, text=None):
     """The file name carries a hash of everything that shapes the sound, so tuning a
     character or editing a line never plays a stale clip."""
     character = CHARACTERS[name]
     settings = {key: character[key] for key in ("voice", "speed", "semitones", "eq")}
     settings["lang"] = character.get("lang", "h")
-    settings["line"] = character["lines"][kind]
+    settings["line"] = text or character["lines"][kind]
     digest = hashlib.sha1(json.dumps(settings, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
     return Path(CACHE_DIRECTORY) / f"{name}_{kind}_{digest}.wav"
 
@@ -205,14 +209,22 @@ def main():
     if len(sys.argv) == 2 and sys.argv[1] == "--serve":
         serve()
         return
-    if len(sys.argv) == 4 and sys.argv[1] == "--cached":
+    if len(sys.argv) in (4, 5) and sys.argv[1] == "--cached":
+        # optional TEXT: your own line from the dashboard. English letters are read by
+        # Kokoro's English reader in the character's voice; Devanagari by the Hindi one.
         name, kind = sys.argv[2], sys.argv[3]
+        text = sys.argv[4].strip() if len(sys.argv) == 5 else ""
         if name not in CHARACTERS or kind not in CHARACTERS[name]["lines"]:
             sys.exit(f"unknown character or line: {name} {kind}")
-        path = cached_path(name, kind)
+        path = cached_path(name, kind, text or None)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            synthesize(pipeline_for(name), name, kind, path)
+            if text and not has_devanagari(text):
+                from kokoro import KPipeline
+                pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+            else:
+                pipeline = pipeline_for(name)
+            synthesize(pipeline, name, kind, path, text or None)
         print(path)
         return
     out_dir = Path(sys.argv[1])

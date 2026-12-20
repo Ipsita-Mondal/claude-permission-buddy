@@ -94,7 +94,14 @@ def speak_with_chatterbox(text, voice_name):
         return False
 
 
-def speak_with_kokoro(character_name, kind):
+def custom_line(config, character_name, kind):
+    """Your own spoken line for this character from the dashboard, or "" for the default."""
+    field = {"permission": "says", "reminder": "saysAgain"}.get(kind)
+    script = (config.get("scripts") or {}).get(character_name) or {}
+    return str(script.get(field) or "").strip() if field else ""
+
+
+def speak_with_kokoro(character_name, kind, text=""):
     """Plays the character's cached Kokoro line, making it first if needed (a few
     seconds). Returns False if Kokoro isn't installed or fails."""
     venv_python = os.path.join(SUPPORT_DIRECTORY, "kokoro-venv", "bin", "python")
@@ -102,7 +109,8 @@ def speak_with_kokoro(character_name, kind):
     if not (os.path.exists(venv_python) and os.path.exists(script)):
         return False
     try:
-        result = subprocess.run([venv_python, "-I", script, "--cached", character_name, kind],
+        result = subprocess.run([venv_python, "-I", script, "--cached", character_name, kind]
+                                + ([text] if text else []),
                                 capture_output=True, text=True, timeout=120)
     except Exception:
         return False
@@ -193,6 +201,15 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == "--say":
         say_any_text(sys.argv[2], sys.argv[3])
         return
+    if len(sys.argv) == 4 and sys.argv[1] == "--line":
+        # the dashboard's "Hear" button: CHARACTER KIND with your current script
+        character_name, kind = sys.argv[2], sys.argv[3]
+        config = read_config()
+        line = custom_line(config, character_name, kind)
+        if not speak_with_kokoro(character_name, kind, line):
+            subprocess.run(["say", "-v", config.get("fallback_say_voice", "Rishi"), "-r", "165",
+                            line or LINES.get(kind, LINES["permission"])])
+        return
     if len(sys.argv) == 2 and sys.argv[1] == "--warm":
         if read_config().get("engine") == "kokoro":
             start_kokoro_server()
@@ -207,8 +224,12 @@ def main():
     config = read_config()
     api_key = read_api_key()
     voice_id = config.get("voice_id")
+    character_name = config.get("buddy_voice", "naughty_kid")
+    line = custom_line(config, character_name, kind)
+    if line:
+        text = line
     if config.get("engine") == "kokoro":
-        if speak_with_kokoro(config.get("buddy_voice", "naughty_kid"), kind):
+        if speak_with_kokoro(character_name, kind, line):
             return
     if config.get("engine") == "chatterbox":
         voice_name = config.get("buddy_voice", "shinchan")
